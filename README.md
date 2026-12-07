@@ -2,8 +2,10 @@
 
 ## SAMLA-Etiketten
 
-Userscript für [Homebox](https://github.com/sysadminsmedia/homebox), das Etiketten für Boxen druckt:
-voller Boxname, Lagerpfad, Beschreibung, Fotos einiger Gegenstände und ein QR-Code zur Box.
+Userscript für [Homebox](https://github.com/sysadminsmedia/homebox), das zwei Arten von Etiketten druckt:
+
+- **Boxen:** voller Boxname, Lagerpfad, Beschreibung, Fotos einiger Gegenstände und QR-Code.
+- **Artikel** (z. B. Kleider): grosses Foto, Name, Tags, Beschreibung und QR-Code auf einem halben A4-Blatt.
 
 ### Installation
 
@@ -21,7 +23,7 @@ Das Skript läuft auf `https://homebox.partnerstudio.ch`. Für eine andere Adres
 
 Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
 
-### Benutzung
+### Boxen
 
 - Boxen sind Lagerplätze mit dem Namen `Box_<Nr>_<Grösse>`, Grösse `XS`, `S`, `M`, `L` oder `XL`.
 - Boxen im Dialog ankreuzen oder auf der Seite einer Box **+ Druckliste** wählen.
@@ -31,7 +33,15 @@ Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
 - Taschen (Lagerplätze in der Box) und deren Inhalt erscheinen nicht.
 - Druckliste, Bildauswahl und Masse bleiben im `localStorage` dieses Browsers gespeichert.
 
-### Drucken
+### Artikel
+
+- Im Reiter **Artikel** suchen und ankreuzen oder auf der Seite eines Artikels **+ Druckliste** wählen.
+- Je Blatt zwei Artikel. Das Format ist wählbar: **A5 hoch** (A4 quer) oder **A5 quer** (A4 hoch).
+- Gedruckt wird das Hauptfoto. Lange Beschreibungen werden kleiner gesetzt; passt der Text trotzdem
+  nicht, warnt der Dialog.
+- Halbiert wird entlang der zwei Schnittzeichen in der Blattmitte, Skalierung **100 %**.
+
+### Boxen drucken
 
 A4 quer, Skalierung **100 %**, Kopf- und Fusszeilen aus. Geschnitten wird entlang der Schnittzeichen.
 

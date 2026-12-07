@@ -69,9 +69,46 @@ test('jedes Standardetikett passt samt Schnittzeichen und Kontrolllinie auf die 
 });
 
 test('gespeicherter Zustand wird bereinigt', () => {
-  assert.deepEqual(core.normalizeState('kaputt'), { queue: {}, dimensions: {}, ruler: false });
-  const state = core.normalizeState({ queue: { a: { short: 9, picks: ['x', 5] }, b: null } });
+  assert.deepEqual(core.normalizeState('kaputt'), {
+    queue: {}, dimensions: {}, ruler: false, items: {}, itemFormat: 'portrait', mode: 'boxes',
+  });
+  const state = core.normalizeState({
+    queue: { a: { short: 9, picks: ['x', 5] }, b: null },
+    items: { i: 0, j: '2' },
+    itemFormat: 'toString',
+  });
   assert.deepEqual(state.queue, { a: { short: 4, long: 1, picks: ['x'] } });
+  assert.deepEqual(state.items, { i: 1, j: 2 });
+  assert.equal(state.itemFormat, 'portrait');
+});
+
+test('Artikel: Hauptfoto vor erstem Foto, ohne Foto null', () => {
+  assert.deepEqual(core.photoOf({ imageId: 'p', thumbnailId: 't' }), { id: 'p', thumbnailId: 't' });
+  const attachments = [{ id: 'm', type: 'manual' }, { id: 'f', type: 'photo', thumbnail: { id: 'ft' } }];
+  assert.deepEqual(core.photoOf({ attachments }), { id: 'f', thumbnailId: 'ft' });
+  assert.equal(core.photoOf({ attachments: [attachments[0]] }), null);
+});
+
+test('Artikel: zwei je Blatt, Exemplare zählen einzeln', () => {
+  assert.deepEqual(core.paginateItems({ a: 1, b: 2 }), [['a', 'b'], ['b']]);
+  assert.deepEqual(core.paginateItems({}), []);
+});
+
+test('Artikel-Etikett zeigt Tags, maskiert Texte und prüft Farben', () => {
+  const item = {
+    name: '<i>Jacke</i>',
+    description: 'warm',
+    tags: [{ name: 'Winter', color: '#ff0000' }, { name: 'Gr. M', color: 'red;}body{display:none' }],
+    image: null,
+    qr: 'data:,',
+  };
+  const html = core.itemDocumentHtml([['a']], new Map([['a', item]]), 'landscape');
+  assert.ok(html.includes('&lt;i&gt;Jacke'));
+  assert.ok(html.includes('style="border-color:#ff0000">Winter'));
+  assert.ok(html.includes('<span class="tag">Gr. M'));
+  assert.ok(!html.includes('display:none'));
+  assert.ok(html.includes('Kein Foto'));
+  assert.ok(html.includes('size: A4 portrait'));
 });
 
 test('Texte aus Homebox werden im Druckdokument maskiert', () => {

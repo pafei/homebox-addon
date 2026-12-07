@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.0.1
-// @description  Druckt Etiketten für Lagerplätze mit dem Namen Box_<Nr>_<Grösse>.
+// @version      1.1.0
+// @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und für einzelne Artikel.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
 // @noframes
@@ -32,6 +32,12 @@
   const RULER_HEIGHT = 10;
   const LIMITS = { minWidth: 80, maxWidth: 270, minHeight: 55, maxHeight: 170 };
   const MAX_COPIES = 4;
+
+  // Artikel: zwei A5-Hälften je A4-Blatt, ohne Seitenrand, damit der Schnitt genau in der Mitte liegt.
+  const ITEM_FORMATS = {
+    portrait: { title: 'A5 hoch (A4 quer, halbieren)', paper: 'A4 quer', css: 'landscape', page: [297, 210] },
+    landscape: { title: 'A5 quer (A4 hoch, halbieren)', paper: 'A4 hoch', css: 'portrait', page: [210, 297] },
+  };
 
   function parseBoxName(name) {
     const match = /^Box_(\d+)_(XS|S|M|L|XL)$/i.exec(String(name).trim());
@@ -128,9 +134,24 @@
     return pages.map((page) => page.labels);
   }
 
+  /** Das Hauptfoto eines Artikels, sonst das erste Foto; null ohne Foto. */
+  function photoOf(entity) {
+    if (entity.imageId) return { id: entity.imageId, thumbnailId: entity.thumbnailId || null };
+    const photo = (entity.attachments || []).find((a) => a.type === 'photo');
+    return photo ? { id: photo.id, thumbnailId: photo.thumbnail?.id || null } : null;
+  }
+
+  /** Je Exemplar ein Eintrag, zwei Einträge je Blatt, in der Reihenfolge der Druckliste. */
+  function paginateItems(queue) {
+    const halves = Object.entries(queue).flatMap(([id, copies]) => Array(copies).fill(id));
+    const pages = [];
+    for (let i = 0; i < halves.length; i += 2) pages.push(halves.slice(i, i + 2));
+    return pages;
+  }
+
   /** Liest den gespeicherten Zustand und verwirft alles, was nicht passt. */
   function normalizeState(raw) {
-    const state = { queue: {}, dimensions: {}, ruler: false };
+    const state = { queue: {}, dimensions: {}, ruler: false, items: {}, itemFormat: 'portrait', mode: 'boxes' };
     if (!raw || typeof raw !== 'object') return state;
     for (const [id, entry] of Object.entries(raw.queue || {})) {
       if (!entry || typeof entry !== 'object') continue;
@@ -142,6 +163,11 @@
     }
     if (raw.dimensions && typeof raw.dimensions === 'object') state.dimensions = raw.dimensions;
     state.ruler = raw.ruler === true;
+    for (const [id, copies] of Object.entries(raw.items || {})) {
+      state.items[id] = clamp(copies, 1, MAX_COPIES, 1);
+    }
+    if (Object.hasOwn(ITEM_FORMATS, raw.itemFormat)) state.itemFormat = raw.itemFormat;
+    if (raw.mode === 'items') state.mode = 'items';
     return state;
   }
 
@@ -262,7 +288,87 @@
     return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Etiketten</title><style>${PRINT_CSS}</style></head><body>${body}</body></html>`;
   }
 
+  const itemCss = ({ css, page: [width, height] }) => `
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Arial, sans-serif; color: #111; background: white; }
+    /* Etwas niedriger als das Blatt, damit Rundung keine Leerseite erzeugt. */
+    .page { width: ${width}mm; height: ${height - 0.5}mm; position: relative; overflow: hidden; break-after: page; }
+    .page:last-child { break-after: auto; }
+    .half { position: absolute; padding: 10mm; display: flex; gap: 5mm; overflow: hidden; }
+    .photo { position: relative; min-width: 0; min-height: 0; }
+    .photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+    .photo.empty { background: #f0f5f8; display: flex; align-items: center; justify-content: center; color: #667; }
+    .info { display: flex; gap: 4mm; min-width: 0; min-height: 0; }
+    .item-text { flex: 1; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3mm; }
+    .item-name { font-size: 22pt; font-weight: 800; line-height: 1.05; overflow-wrap: anywhere; }
+    .item-description { font-size: 15pt; line-height: 1.2; white-space: pre-line; overflow-wrap: anywhere; }
+    .tags { display: flex; flex-wrap: wrap; gap: 1.5mm; }
+    .tag { font-size: 11pt; line-height: 1; padding: 1.5mm 2.5mm; border: .6mm solid #174e75; border-radius: 4mm; }
+    .qr { width: 24mm; height: 24mm; flex: 0 0 24mm; align-self: flex-end; }
+    /* A5 hoch: Bild oben, Text darunter */
+    .portrait .half { top: 0; width: ${width / 2}mm; height: ${height}mm; flex-direction: column; }
+    .portrait .half + .half { left: ${width / 2}mm; }
+    .portrait .photo { flex: 1 1 0; }
+    .portrait .info { flex: 0 0 auto; max-height: 80mm; }
+    /* A5 quer: Bild links, Text rechts */
+    .landscape .half { left: 0; width: ${width}mm; height: ${height / 2}mm; }
+    .landscape .half + .half { top: ${height / 2}mm; }
+    .landscape .photo { flex: 0 0 112mm; }
+    .landscape .info { flex: 1; flex-direction: column; }
+    /* Schnittzeichen in der Blattmitte, ausserhalb des nicht bedruckbaren Rands */
+    .cutmark { position: absolute; background: #666; }
+    .portrait .cutmark { left: ${width / 2 - 0.1}mm; width: .2mm; height: 5mm; top: 4mm; }
+    .portrait .cutmark + .cutmark { top: ${height - 9}mm; }
+    .landscape .cutmark { top: ${height / 2 - 0.1}mm; height: .2mm; width: 5mm; left: 4mm; }
+    .landscape .cutmark + .cutmark { left: ${width - 9}mm; }
+    @page { size: A4 ${css}; margin: 0; }
+    @media screen {
+      html { zoom: .6; background: #d9dee5; }
+      body { background: transparent; padding: 12mm 0; }
+      .page { background: white; margin: 0 auto 12mm; }
+    }
+    * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  `;
+
+  /** item: { name, description, tags: [{ name, color }], image: url|null, qr: url } */
+  function itemHtml(item) {
+    const tags = item.tags
+      .map((tag) => {
+        // Nur Hex-Farben übernehmen, alles andere könnte das Stylesheet verändern.
+        const color = /^#[0-9a-f]{3,8}$/i.test(tag.color) ? ` style="border-color:${tag.color}"` : '';
+        return `<span class="tag"${color}>${escapeHtml(tag.name)}</span>`;
+      })
+      .join('');
+    const photo = item.image
+      ? `<div class="photo"><img src="${escapeHtml(item.image)}" alt=""></div>`
+      : '<div class="photo empty">Kein Foto</div>';
+    return `<article class="half">${photo}
+      <div class="info">
+        <div class="item-text">
+          <div class="item-name">${escapeHtml(item.name)}</div>
+          ${tags ? `<div class="tags">${tags}</div>` : ''}
+          ${item.description ? `<div class="item-description">${escapeHtml(item.description)}</div>` : ''}
+        </div>
+        <img class="qr" src="${escapeHtml(item.qr)}" alt="QR-Code">
+      </div>
+    </article>`;
+  }
+
+  function itemDocumentHtml(pages, dataById, format) {
+    const body = pages
+      .map(
+        (ids) =>
+          `<section class="page"><i class="cutmark"></i><i class="cutmark"></i>${ids.map((id) => itemHtml(dataById.get(id))).join('')}</section>`,
+      )
+      .join('');
+    return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Artikel</title><style>${itemCss(ITEM_FORMATS[format])}</style></head><body class="${format}">${body}</body></html>`;
+  }
+
   const core = {
+    ITEM_FORMATS,
+    photoOf,
+    paginateItems,
+    itemDocumentHtml,
     PROFILES,
     PAGE,
     BLEED,
@@ -308,21 +414,40 @@
       throw new Error('Homebox ist nicht erreichbar. Seite neu laden (Anmeldung bei Cloudflare abgelaufen?).');
     }
     if (response.status === 401) throw new Error('Bitte zuerst in Homebox anmelden.');
-    if (!response.ok) throw new Error(`Homebox antwortet mit Fehler ${response.status} (${path.split('?')[0]}).`);
+    if (!response.ok) {
+      const error = new Error(`Homebox antwortet mit Fehler ${response.status} (${path.split('?')[0]}).`);
+      error.status = response.status;
+      throw error;
+    }
     return response;
   }
 
   const getJson = async (path) => (await request(path)).json();
 
-  /** Bilder als data:-URL, damit sie beim Drucken sicher geladen sind. */
-  async function getDataUrl(path) {
-    const blob = await (await request(path)).blob();
-    return new Promise((resolve, reject) => {
+  const toDataUrl = (blob) =>
+    new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
       reader.onerror = () => reject(reader.error);
       reader.readAsDataURL(blob);
     });
+
+  /** Bilder als data:-URL, damit sie beim Drucken sicher geladen sind. */
+  const getDataUrl = async (path) => toDataUrl(await (await request(path)).blob());
+
+  /** Verkleinert ein Originalfoto auf Druckauflösung und dreht es gemäss EXIF. */
+  async function downscale(blob, maxEdge = 1800) {
+    const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const context = canvas.getContext('2d');
+    context.fillStyle = 'white';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    return canvas.toDataURL('image/jpeg', 0.9);
   }
 
   /** Merkt sich Anfragen, solange der Dialog offen ist; Fehlschläge werden wiederholt. */
@@ -355,10 +480,24 @@
         const attachment = item.thumbnailId || item.imageId;
         return cached(`image:${attachment}`, () => getDataUrl(`/entities/${item.id}/attachments/${attachment}`));
       },
-      qr: (boxId) =>
-        cached(`qr:${boxId}`, () =>
-          getDataUrl(`/qrcode?data=${encodeURIComponent(`${location.origin}/location/${boxId}`)}`),
+      qr: (pagePath) =>
+        cached(`qr:${pagePath}`, () =>
+          getDataUrl(`/qrcode?data=${encodeURIComponent(`${location.origin}${pagePath}`)}`),
         ),
+      search: (term) =>
+        getJson(`/entities?isLocation=false&orderBy=name&page=1&pageSize=50&q=${encodeURIComponent(term)}`),
+      entity: (id) => cached(`entity:${id}`, () => getJson(`/entities/${id}`)),
+      photo: (itemId, photo) =>
+        cached(`photo:${photo.id}`, async () => {
+          const blob = await (await request(`/entities/${itemId}/attachments/${photo.id}`)).blob();
+          try {
+            return await downscale(blob);
+          } catch (error) {
+            // Formate, die der Browser nicht lesen kann (z. B. HEIC): Vorschaubild nehmen.
+            if (!photo.thumbnailId) throw error;
+            return getDataUrl(`/entities/${itemId}/attachments/${photo.thumbnailId}`);
+          }
+        }),
     };
   }
 
@@ -380,6 +519,9 @@
 
   const addToQueue = (state, boxId) => {
     state.queue[boxId] ||= { short: 1, long: 1, picks: null };
+  };
+  const addItem = (state, itemId) => {
+    state.items[itemId] ||= 1;
   };
 
   const UI_CSS = `
@@ -423,6 +565,10 @@
     table { border-collapse: collapse; }
     td, th { padding: 2px 4px; text-align: left; }
     summary { cursor: pointer; font-weight: bold; margin-top: 18px; }
+    select { font: inherit; padding: 5px; width: 100%; }
+    nav { display: flex; gap: 4px; }
+    nav button.selected { background: #174e75; color: white; }
+    .hint { color: #526172; margin: 6px 0; }
   `;
 
   function el(tag, props = {}, ...children) {
@@ -432,43 +578,22 @@
     return node;
   }
 
-  function openDialog(root, onClose) {
-    const repository = createRepository();
-    const state = loadState();
+  /*
+   * Ein Bereich (Boxen oder Artikel) liefert:
+   *   element          Inhalt der Seitenleiste
+   *   load()           lädt die Daten beim ersten Anzeigen
+   *   refresh()        zeichnet die Listen neu
+   *   build(isStale)   { html, summary } fürs Drucken, null wenn nichts zu drucken ist
+   *   fit(document)    optionale Nacharbeit an der Vorschau, liefert einen Warnhinweis
+   */
+  function createBoxPanel({ repository, state, changed, showStatus, showError }) {
     let boxes = [];
-    let renderRun = 0;
-    let renderTimer;
     const openPickers = new Set();
-
-    const status = el('span', { className: 'status' });
-    const printButton = el('button', { className: 'primary', textContent: 'Drucken', disabled: true });
-    const closeButton = el('button', { textContent: 'Schliessen' });
     const search = el('input', { className: 'search', type: 'search', placeholder: 'Boxen filtern …' });
     const boxList = el('div', { className: 'boxes' });
     const queueList = el('div');
-    const preview = el('iframe', { title: 'Druckvorschau' });
     const sizeTable = el('table');
-
-    const showError = (error) => {
-      console.error('[SAMLA-Etiketten]', error);
-      status.textContent = error.message;
-      status.className = 'status error';
-    };
-    const showStatus = (text) => {
-      status.textContent = text;
-      status.className = 'status';
-    };
-
     const queuedBoxes = () => boxes.filter((box) => state.queue[box.id]);
-
-    function changed({ lists = true } = {}) {
-      saveState(state);
-      if (lists) {
-        renderBoxList();
-        renderQueue();
-      }
-      schedulePreview();
-    }
 
     function renderBoxList() {
       const term = search.value.trim().toLowerCase();
@@ -602,45 +727,16 @@
     }
 
     async function labelData(box) {
-      const [items, path, qr] = await Promise.all([repository.items(box.id), repository.path(box.id), repository.qr(box.id)]);
+      const [items, path, qr] = await Promise.all([
+        repository.items(box.id),
+        repository.path(box.id),
+        repository.qr(`/location/${box.id}`),
+      ]);
       const chosen = selectTiles(items, state.queue[box.id].picks, tileLimit(box.size, state.dimensions));
       const tiles = await Promise.all(
         chosen.map(async (item) => ({ name: item.name, image: await repository.image(item) })),
       );
       return { path, qr, tiles, more: items.length - tiles.length };
-    }
-
-    function schedulePreview() {
-      printButton.disabled = true;
-      renderRun++;
-      clearTimeout(renderTimer);
-      renderTimer = setTimeout(renderPreview, 150);
-    }
-
-    async function renderPreview() {
-      const run = ++renderRun;
-      try {
-        const labels = expandLabels(boxes, state.queue, state.dimensions);
-        showStatus(labels.length ? 'Etiketten werden erstellt …' : 'Keine Etiketten in der Druckliste.');
-        const unique = [...new Set(labels.map((label) => label.box))];
-        const data = new Map();
-        // Nacheinander, damit eine lange Liste den Server nicht überrollt.
-        for (const box of unique) {
-          data.set(box.id, await labelData(box));
-          if (run !== renderRun) return;
-        }
-        const pages = paginate(labels, state.ruler);
-        preview.onload = () => {
-          if (run !== renderRun || !labels.length) return;
-          printButton.disabled = false;
-          showStatus(
-            `${labels.length} Etikett(en) auf ${pages.length} Seite(n). Druck: A4 quer, 100 %, ohne Kopf- und Fusszeilen.`,
-          );
-        };
-        preview.srcdoc = documentHtml(pages, data, state.ruler);
-      } catch (error) {
-        if (run === renderRun) showError(error);
-      }
     }
 
     const addAll = el('button', { textContent: 'Alle angezeigten wählen' });
@@ -669,33 +765,344 @@
       changed();
     };
 
+    search.oninput = renderBoxList;
+
+    const element = el(
+      'div',
+      {},
+      el('h2', { textContent: 'Boxen' }),
+      search,
+      boxList,
+      el('div', { className: 'row' }, addAll, clear),
+      el('h2', { textContent: 'Druckliste' }),
+      queueList,
+      el(
+        'details',
+        {},
+        el('summary', { textContent: 'Masse und Optionen' }),
+        el('p', { textContent: 'Etikettenmasse in mm je Boxgrösse:' }),
+        sizeTable,
+        resetSizes,
+        el('p', {}, el('label', {}, ruler, ' Kontrolllinie (50 mm) auf jede Seite drucken')),
+      ),
+    );
+
+    function refresh() {
+      renderBoxList();
+      renderQueue();
+    }
+
+    return {
+      element,
+      refresh,
+      async load() {
+        boxes = await repository.boxes();
+        refresh();
+        renderSizeTable();
+        if (!boxes.length) throw new Error('Keine Lagerplätze mit dem Namen Box_<Nr>_<XS|S|M|L|XL> gefunden.');
+      },
+      async build(isStale) {
+        const labels = expandLabels(boxes, state.queue, state.dimensions);
+        if (!labels.length) return null;
+        const data = new Map();
+        // Nacheinander, damit eine lange Liste den Server nicht überrollt.
+        for (const box of new Set(labels.map((label) => label.box))) {
+          data.set(box.id, await labelData(box));
+          if (isStale()) return null;
+        }
+        const pages = paginate(labels, state.ruler);
+        return {
+          html: documentHtml(pages, data, state.ruler),
+          summary: `${labels.length} Etikett(en) auf ${pages.length} Seite(n). Druck: A4 quer, 100 %, ohne Kopf- und Fusszeilen.`,
+        };
+      },
+    };
+  }
+
+  function createItemPanel({ repository, state, changed, showError }) {
+    let searchRun = 0;
+    let searchTimer;
+    let queueRun = 0;
+    const search = el('input', { className: 'search', type: 'search', placeholder: 'Artikel suchen …' });
+    const results = el('div', { className: 'boxes' });
+    const hint = el('div', { className: 'hint' });
+    const queueList = el('div');
+    const format = el(
+      'select',
+      {},
+      ...Object.entries(ITEM_FORMATS).map(([value, f]) => el('option', { value, textContent: f.title })),
+    );
+    format.value = state.itemFormat;
+    format.onchange = () => {
+      state.itemFormat = format.value;
+      changed({ lists: false });
+    };
+    let found = [];
+
+    function renderResults() {
+      const scroll = results.scrollTop;
+      results.replaceChildren(
+        ...found.map((item) => {
+          const check = el('input', { type: 'checkbox', checked: Boolean(state.items[item.id]) });
+          check.onchange = () => {
+            if (check.checked) addItem(state, item.id);
+            else delete state.items[item.id];
+            changed();
+          };
+          return el(
+            'label',
+            {},
+            check,
+            el('span', { textContent: item.name }),
+            el('span', { textContent: item.parent?.name || '' }),
+          );
+        }),
+      );
+      results.scrollTop = scroll;
+    }
+
+    async function runSearch() {
+      const run = ++searchRun;
+      try {
+        const response = await repository.search(search.value.trim());
+        if (run !== searchRun) return;
+        found = response.items;
+        renderResults();
+        const more = response.total - found.length;
+        hint.textContent = !found.length ? 'Nichts gefunden.' : more > 0 ? `${more} weitere, Suche verfeinern.` : '';
+      } catch (error) {
+        showError(error);
+      }
+    }
+
+    async function renderQueue() {
+      const run = ++queueRun;
+      const entries = await Promise.all(
+        Object.keys(state.items).map(async (id) => {
+          // Auch gelöschte Artikel müssen sich entfernen lassen.
+          const name = await repository.entity(id).then(
+            (entity) => entity.name,
+            () => 'Nicht gefunden (gelöscht oder andere Sammlung)',
+          );
+          const copies = el('input', { type: 'number', min: 1, max: MAX_COPIES, value: state.items[id] });
+          copies.onchange = () => {
+            state.items[id] = clamp(copies.value, 1, MAX_COPIES, 1);
+            copies.value = state.items[id];
+            changed({ lists: false });
+          };
+          const remove = el('button', { textContent: '✕', title: 'Aus der Druckliste entfernen' });
+          remove.onclick = () => {
+            delete state.items[id];
+            changed();
+          };
+          return el(
+            'div',
+            { className: 'entry row' },
+            el('strong', { textContent: name }),
+            el('label', {}, 'Anzahl ', copies),
+            remove,
+          );
+        }),
+      );
+      if (run !== queueRun) return;
+      queueList.replaceChildren(...(entries.length ? entries : ['Noch kein Artikel ausgewählt.']));
+    }
+
+    search.oninput = () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(runSearch, 300);
+    };
+    const clear = el('button', { textContent: 'Druckliste leeren' });
+    clear.onclick = () => {
+      state.items = {};
+      changed();
+    };
+
+    async function itemData(id) {
+      const entity = await repository.entity(id);
+      const photo = photoOf(entity);
+      const [image, qr] = await Promise.all([
+        photo ? repository.photo(id, photo) : null,
+        repository.qr(`/item/${id}`),
+      ]);
+      return {
+        name: entity.name,
+        description: (entity.description || '').trim(),
+        tags: entity.tags || [],
+        image,
+        qr,
+      };
+    }
+
+    function refresh() {
+      renderResults();
+      renderQueue();
+    }
+
+    return {
+      element: el(
+        'div',
+        {},
+        el('h2', { textContent: 'Artikel' }),
+        search,
+        results,
+        hint,
+        el('h2', { textContent: 'Druckliste' }),
+        queueList,
+        clear,
+        el('h2', { textContent: 'Format' }),
+        format,
+      ),
+      refresh,
+      async load() {
+        renderQueue();
+        await runSearch();
+      },
+      async build(isStale) {
+        const data = new Map();
+        const printable = {};
+        let missing = 0;
+        for (const [id, copies] of Object.entries(state.items)) {
+          try {
+            data.set(id, await itemData(id));
+            printable[id] = copies;
+          } catch (error) {
+            if (error.status !== 404) throw error;
+            missing++;
+          }
+          if (isStale()) return null;
+        }
+        const pages = paginateItems(printable);
+        if (!pages.length) return null;
+        const count = pages.flat().length;
+        const { paper } = ITEM_FORMATS[state.itemFormat];
+        return {
+          html: itemDocumentHtml(pages, data, state.itemFormat),
+          summary:
+            `${count} Artikel auf ${pages.length} Blatt. Druck: ${paper}, 100 %.` +
+            (missing ? ` ${missing} nicht gefunden.` : ''),
+        };
+      },
+      /** Verkleinert die Beschreibung, bis der Text auf die A5-Hälfte passt. */
+      fit(doc) {
+        let cut = 0;
+        for (const text of doc.querySelectorAll('.item-text')) {
+          const description = text.querySelector('.item-description');
+          const overflows = () => text.scrollHeight > text.clientHeight + 1;
+          for (let size = 14; description && size >= 8 && overflows(); size--) description.style.fontSize = `${size}pt`;
+          if (overflows()) cut++;
+        }
+        return cut ? `Achtung: Bei ${cut} Etikett(en) ist der Text abgeschnitten.` : '';
+      },
+    };
+  }
+
+  function openDialog(root, mode, onClose) {
+    const repository = createRepository();
+    const state = loadState();
+    if (mode) state.mode = mode;
+    let renderRun = 0;
+    let renderTimer;
+
+    const status = el('span', { className: 'status' });
+    const printButton = el('button', { className: 'primary', textContent: 'Drucken', disabled: true });
+    const closeButton = el('button', { textContent: 'Schliessen' });
+    const preview = el('iframe', { title: 'Druckvorschau' });
+    const aside = el('aside');
+
+    const showError = (error) => {
+      console.error('[SAMLA-Etiketten]', error);
+      status.textContent = error.message;
+      status.className = 'status error';
+    };
+    const showStatus = (text) => {
+      status.textContent = text;
+      status.className = 'status';
+    };
+
+    function changed({ lists = true } = {}) {
+      saveState(state);
+      if (lists) panels[state.mode].refresh();
+      schedulePreview();
+    }
+
+    const context = { repository, state, changed, showStatus, showError };
+    const panels = { boxes: createBoxPanel(context), items: createItemPanel(context) };
+    const loaded = {};
+    const tabs = Object.fromEntries(
+      [['boxes', 'Boxen'], ['items', 'Artikel']].map(([key, text]) => {
+        const tab = el('button', { textContent: text });
+        tab.onclick = () => show(key);
+        return [key, tab];
+      }),
+    );
+
+    function schedulePreview() {
+      printButton.disabled = true;
+      renderRun++;
+      clearTimeout(renderTimer);
+      renderTimer = setTimeout(renderPreview, 150);
+    }
+
+    async function renderPreview() {
+      const run = ++renderRun;
+      const isStale = () => run !== renderRun;
+      const panel = panels[state.mode];
+      try {
+        showStatus('Etiketten werden erstellt …');
+        const result = await panel.build(isStale);
+        if (isStale()) return;
+        preview.onload = () => {
+          if (isStale() || !result) return;
+          const warning = panel.fit?.(preview.contentDocument) || '';
+          printButton.disabled = false;
+          showStatus(`${result.summary} ${warning}`);
+        };
+        preview.srcdoc = result ? result.html : '';
+        if (!result) showStatus('Keine Etiketten in der Druckliste.');
+      } catch (error) {
+        if (!isStale()) showError(error);
+      }
+    }
+
+    async function show(key) {
+      state.mode = key;
+      saveState(state);
+      for (const [name, tab] of Object.entries(tabs)) tab.className = name === key ? 'selected' : '';
+      aside.replaceChildren(panels[key].element);
+      printButton.disabled = true;
+      renderRun++;
+      clearTimeout(renderTimer);
+      preview.srcdoc = '';
+      showStatus('Wird geladen …');
+      try {
+        if (loaded[key]) panels[key].refresh();
+        else {
+          await panels[key].load();
+          loaded[key] = true;
+        }
+        if (state.mode === key) schedulePreview();
+      } catch (error) {
+        if (state.mode === key) showError(error);
+      }
+    }
+
     const overlay = el(
       'div',
       { className: 'overlay' },
-      el('header', {}, el('h1', { textContent: 'Etiketten' }), status, printButton, closeButton),
       el(
-        'aside',
+        'header',
         {},
-        el('h2', { textContent: 'Boxen' }),
-        search,
-        boxList,
-        el('div', { className: 'row' }, addAll, clear),
-        el('h2', { textContent: 'Druckliste' }),
-        queueList,
-        el(
-          'details',
-          {},
-          el('summary', { textContent: 'Masse und Optionen' }),
-          el('p', { textContent: 'Etikettenmasse in mm je Boxgrösse:' }),
-          sizeTable,
-          resetSizes,
-          el('p', {}, el('label', {}, ruler, ' Kontrolllinie (50 mm) auf jede Seite drucken')),
-        ),
+        el('h1', { textContent: 'Etiketten' }),
+        el('nav', {}, ...Object.values(tabs)),
+        status,
+        printButton,
+        closeButton,
       ),
+      aside,
       preview,
     );
 
-    search.oninput = renderBoxList;
     printButton.onclick = () => {
       preview.contentWindow.focus();
       preview.contentWindow.print();
@@ -707,22 +1114,7 @@
       onClose();
     };
     root.append(overlay);
-
-    showStatus('Boxen werden geladen …');
-    repository
-      .boxes()
-      .then((result) => {
-        boxes = result;
-        renderBoxList();
-        renderQueue();
-        renderSizeTable();
-        if (!boxes.length) {
-          showError(new Error('Keine Lagerplätze mit dem Namen Box_<Nr>_<XS|S|M|L|XL> gefunden.'));
-          return;
-        }
-        schedulePreview();
-      })
-      .catch(showError);
+    show(state.mode);
   }
 
   function start() {
@@ -739,29 +1131,38 @@
 
     open.onclick = () => {
       launcher.style.display = 'none';
-      openDialog(root, () => {
+      const mode = location.pathname.startsWith('/item/')
+        ? 'items'
+        : location.pathname.startsWith('/location/')
+          ? 'boxes'
+          : null;
+      openDialog(root, mode, () => {
         launcher.style.display = '';
         shownPath = null;
       });
     };
 
-    // Homebox ist eine Single-Page-App: auf Seitenwechsel achten und auf Box-Seiten
-    // den Knopf zum Vormerken anbieten.
+    // Homebox ist eine Single-Page-App: auf Seitenwechsel achten und auf Box- und
+    // Artikelseiten den Knopf zum Vormerken anbieten.
     let shownPath = null;
     async function update() {
       if (location.pathname === shownPath) return;
       const path = (shownPath = location.pathname);
       add.hidden = true;
-      const match = /^\/location\/([0-9a-f-]{36})\/?$/i.exec(path);
+      const match = /^\/(location|item)\/([0-9a-f-]{36})\/?$/i.exec(path);
       if (!match) return;
       try {
-        const entity = await getJson(`/entities/${match[1]}`);
-        if (path !== location.pathname || !parseBoxName(entity.name)) return;
-        const label = () => (loadState().queue[entity.id] ? '✓ In der Druckliste' : '+ Druckliste');
+        const entity = await getJson(`/entities/${match[2]}`);
+        if (path !== location.pathname) return;
+        // Taschen und andere Lagerplätze sind keine Artikel.
+        const isItem = !entity.entityType?.isLocation;
+        if (!isItem && !parseBoxName(entity.name)) return;
+        const queued = () => (isItem ? loadState().items : loadState().queue)[entity.id];
+        const label = () => (queued() ? '✓ In der Druckliste' : '+ Druckliste');
         add.textContent = label();
         add.onclick = () => {
           const state = loadState();
-          addToQueue(state, entity.id);
+          (isItem ? addItem : addToQueue)(state, entity.id);
           saveState(state);
           add.textContent = label();
         };
