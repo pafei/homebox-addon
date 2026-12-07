@@ -1,16 +1,13 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.0.0
+// @version      1.0.1
 // @description  Druckt Etiketten für Lagerplätze mit dem Namen Box_<Nr>_<Grösse>.
-// @match        http://localhost:7745/*
+// @match        https://homebox.partnerstudio.ch/*
 // @grant        none
 // @noframes
 // @run-at       document-idle
 // ==/UserScript==
-
-// Die eigene Homebox-Adresse in Tampermonkey unter "Einstellungen → Benutzer-Matches"
-// eintragen (siehe README). So bleibt sie bei Updates erhalten.
 
 (function () {
   'use strict';

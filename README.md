@@ -11,14 +11,15 @@ voller Boxname, Lagerpfad, Beschreibung, Fotos einiger Gegenstände und ein QR-C
    Erweiterung **„Nutzerscripts zulassen“** einschalten.
 2. In Tampermonkey ein neues Skript anlegen, den Inhalt von
    [`src/samla-etiketten.user.js`](src/samla-etiketten.user.js) einfügen und speichern.
-3. Beim Skript unter **Einstellungen → Benutzer-Matches** die eigene Adresse eintragen,
-   z. B. `https://homebox.example.com/*`.
-4. Homebox neu laden. Unten rechts erscheint der Knopf **Etiketten**.
+3. Homebox neu laden. Unten rechts erscheint der Knopf **Etiketten**.
 
 Das Skript nutzt die bestehende Anmeldung bei Homebox und Cloudflare Access. Ein API-Schlüssel ist
 nicht nötig.
 
-Zum Aktualisieren den Inhalt in Tampermonkey ersetzen. Die Benutzer-Matches bleiben erhalten.
+Das Skript läuft auf `https://homebox.partnerstudio.ch`. Für eine andere Adresse beim Skript unter
+**Einstellungen → Benutzer-Matches** zusätzlich eintragen.
+
+Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
 
 ### Benutzung
 
