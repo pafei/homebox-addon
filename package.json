@@ -1,0 +1,7 @@
+{
+  "name": "homebox-addon",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  }
+}
