@@ -12,16 +12,16 @@ Userscript für [Homebox](https://github.com/sysadminsmedia/homebox), das zwei A
 Ein nginx-Container zwischen Cloudflare-Tunnel und Homebox fügt das Skript in jede Seite ein. Das
 Homebox-Image bleibt unverändert, die Benutzer brauchen nichts zu installieren.
 
-1. Im Ordner der `docker-compose.yml` den Unterordner `addon` anlegen und zwei Dateien hineinkopieren:
-   [`deploy/nginx.conf`](deploy/nginx.conf) und
-   [`src/samla-etiketten.user.js`](src/samla-etiketten.user.js).
+1. Im Ordner der `docker-compose.yml` dieses Repository nach `addon` klonen:
+   `git clone https://github.com/pafei/homebox-addon.git addon`
 2. Aus [`deploy/docker-compose.yml`](deploy/docker-compose.yml) den Dienst `homebox-addon` übernehmen.
 3. `docker compose up -d`
 4. Im Cloudflare-Tunnel das Ziel von `http://homebox:7745` auf `http://homebox-addon:7745` ändern.
 5. Homebox neu laden. Unten rechts erscheint der Knopf **Etiketten**.
 
-**Aktualisieren:** `addon/samla-etiketten.user.js` ersetzen, ein Neustart ist nicht nötig. Nach einer
-Änderung an `nginx.conf`: `docker compose restart homebox-addon`.
+**Aktualisieren:** `git -C addon pull`, ein Neustart ist nicht nötig. Hat sich `deploy/nginx.conf`
+geändert, zusätzlich `docker compose restart homebox-addon`. Der Stand von `main` ist damit der Stand
+in der Produktion.
 
 **Zurück:** Im Tunnel wieder `http://homebox:7745` eintragen.
 

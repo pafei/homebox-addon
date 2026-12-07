@@ -21,9 +21,10 @@ services:
     restart: unless-stopped
     mem_limit: 64m
     volumes:
-      - ./addon/nginx.conf:/etc/nginx/conf.d/default.conf:ro
-      # Der Ordner statt der Datei, damit ein ersetztes Skript ohne Neustart gilt.
-      - ./addon:/srv/addon:ro
+      # ./addon ist ein Klon dieses Repositorys neben der docker-compose.yml.
+      - ./addon/deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # Der Ordner statt der Datei, damit das Skript nach "git pull" ohne Neustart gilt.
+      - ./addon/src:/srv/addon:ro
     networks:
       - edge
 
