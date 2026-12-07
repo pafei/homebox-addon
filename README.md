@@ -7,7 +7,25 @@ Userscript für [Homebox](https://github.com/sysadminsmedia/homebox), das zwei A
 - **Boxen:** voller Boxname, Lagerpfad, Beschreibung, Fotos einiger Gegenstände und QR-Code.
 - **Artikel** (z. B. Kleider): grosses Foto, Name, Tags, Beschreibung und QR-Code auf einem halben A4-Blatt.
 
-### Installation
+### Auf dem Server einbinden (für alle Benutzer)
+
+Ein nginx-Container zwischen Cloudflare-Tunnel und Homebox fügt das Skript in jede Seite ein. Das
+Homebox-Image bleibt unverändert, die Benutzer brauchen nichts zu installieren.
+
+1. Im Ordner der `docker-compose.yml` den Unterordner `addon` anlegen und zwei Dateien hineinkopieren:
+   [`deploy/nginx.conf`](deploy/nginx.conf) und
+   [`src/samla-etiketten.user.js`](src/samla-etiketten.user.js).
+2. Aus [`deploy/docker-compose.yml`](deploy/docker-compose.yml) den Dienst `homebox-addon` übernehmen.
+3. `docker compose up -d`
+4. Im Cloudflare-Tunnel das Ziel von `http://homebox:7745` auf `http://homebox-addon:7745` ändern.
+5. Homebox neu laden. Unten rechts erscheint der Knopf **Etiketten**.
+
+**Aktualisieren:** `addon/samla-etiketten.user.js` ersetzen, ein Neustart ist nicht nötig. Nach einer
+Änderung an `nginx.conf`: `docker compose restart homebox-addon`.
+
+**Zurück:** Im Tunnel wieder `http://homebox:7745` eintragen.
+
+### Alternative: Tampermonkey (nur der eigene Browser)
 
 1. Tampermonkey im Browser am PC installieren. In Chrome und Edge zusätzlich in den Details der
    Erweiterung **„Nutzerscripts zulassen“** einschalten.

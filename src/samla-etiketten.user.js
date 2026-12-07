@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.1.0
+// @version      1.1.1
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und für einzelne Artikel.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -1118,6 +1118,8 @@
   }
 
   function start() {
+    // Vom Server eingebunden und zusätzlich in Tampermonkey: nur einmal starten.
+    if (document.getElementById('samla-etiketten')) return;
     const host = el('div', { id: 'samla-etiketten' });
     const root = host.attachShadow({ mode: 'open' });
     // Tastendrücke im Dialog dürfen keine Tastenkürzel von Homebox auslösen.
