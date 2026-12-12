@@ -120,3 +120,16 @@ test('Texte aus Homebox werden im Druckdokument maskiert', () => {
   assert.ok(html.includes('&quot;&lt;b&gt;'));
   assert.ok(html.includes('+ 2 weitere'));
 });
+
+test('Testdruck: jede Grösse kurz und lang, mit angepassten Massen beschriftet', () => {
+  const { labels, data } = core.testLabels({ M: { short: [200, 100] } });
+  assert.deepEqual(
+    labels.map((l) => `${l.box.size} ${l.side}`),
+    Object.keys(core.PROFILES).flatMap((size) => [`${size} short`, `${size} long`]),
+  );
+  const medium = labels.find((l) => l.box.id === 'test-M-short');
+  assert.deepEqual([medium.width, medium.height], [200, 100]);
+  assert.ok(medium.box.description.startsWith('TESTDRUCK M kurz: 200 × 100 mm'));
+  assert.equal(data.get('test-M-long').tiles.length, core.tileLimit('M', { M: { short: [200, 100] } }));
+  assert.equal(core.paginate(core.testLabels().labels, true).length, 8);
+});

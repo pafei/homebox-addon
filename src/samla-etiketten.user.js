@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.1.2
+// @version      1.2.0
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und für einzelne Artikel.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -114,6 +114,45 @@
       }
     }
     return labels;
+  }
+
+  /**
+   * Von jeder Grösse je ein kurzes und ein langes Etikett mit Platzhaltern, zum Anprobieren an den
+   * Boxen. Die Texte sind absichtlich lang, damit sich zeigt, ob echte Inhalte noch Platz haben.
+   */
+  function testLabels(overrides) {
+    const sides = { short: 'kurz', long: 'lang' };
+    const image =
+      'data:image/svg+xml,' +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30">' +
+          '<path d="M1 1H39V29H1ZM1 1L39 29M39 1L1 29" fill="none" stroke="#8aa0b0"/></svg>',
+      );
+    const labels = [];
+    const data = new Map();
+    for (const size of Object.keys(PROFILES)) {
+      for (const side of Object.keys(sides)) {
+        const [width, height] = dimensions(size, side, overrides);
+        const box = {
+          id: `test-${size}-${side}`,
+          name: `Box_88_${size}`,
+          size,
+          description:
+            `TESTDRUCK ${size} ${sides[side]}: ${width} × ${height} mm\n` +
+            'Platzhalter für die Beschreibung: Winterkleider, Skisocken, Handschuhe und Mützen',
+        };
+        labels.push({ box, side, width, height });
+        data.set(box.id, {
+          path: ['Liegenschaft Musterweg', 'Keller', 'Regal B, Tablar 3'],
+          tiles: Array.from({ length: tileLimit(size, overrides) }, (_, i) => ({
+            name: `Gegenstand ${i + 1} mit langem Namen`,
+            image,
+          })),
+          more: 12,
+        });
+      }
+    }
+    return { labels, data };
   }
 
   /** Stapelt Etiketten untereinander: jedes kommt auf die erste Seite mit genug Platz. */
@@ -379,6 +418,7 @@
     tileLimit,
     selectTiles,
     expandLabels,
+    testLabels,
     paginate,
     normalizeState,
     escapeHtml,
@@ -759,6 +799,22 @@
       state.ruler = ruler.checked;
       changed({ lists: false });
     };
+    // Bewusst nicht gespeichert: nach dem Schliessen gilt wieder die Druckliste.
+    const testPrint = el('input', { type: 'checkbox' });
+    testPrint.onchange = () => changed({ lists: false });
+
+    async function buildTest() {
+      const { labels, data } = testLabels(state.dimensions);
+      // Gleich lang wie die Adresse einer Box, damit sich die Lesbarkeit des QR-Codes prüfen lässt.
+      const qr = await repository.qr('/location/00000000-0000-0000-0000-000000000000');
+      for (const entry of data.values()) entry.qr = qr;
+      const pages = paginate(labels, true);
+      return {
+        html: documentHtml(pages, data, true),
+        summary: `Testdruck: ${labels.length} Etiketten auf ${pages.length} Seiten. Druck: A4 quer, 100 %, ohne Kopf- und Fusszeilen.`,
+      };
+    }
+
     const resetSizes = el('button', { textContent: 'Standardmasse' });
     resetSizes.onclick = () => {
       state.dimensions = {};
@@ -777,6 +833,7 @@
       el('div', { className: 'row' }, addAll, clear),
       el('h2', { textContent: 'Druckliste' }),
       queueList,
+      el('p', {}, el('label', {}, testPrint, ' Testdruck: alle Grössen mit Platzhaltern')),
       el(
         'details',
         {},
@@ -803,6 +860,7 @@
         if (!boxes.length) throw new Error('Keine Lagerplätze mit dem Namen Box_<Nr>_<XS|S|M|L|XL> gefunden.');
       },
       async build(isStale) {
+        if (testPrint.checked) return buildTest();
         const labels = expandLabels(boxes, state.queue, state.dimensions);
         if (!labels.length) return null;
         const data = new Map();

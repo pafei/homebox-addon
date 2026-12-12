@@ -50,6 +50,9 @@ Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
   **Bilder wählen** lassen sie sich austauschen.
 - Taschen (Lagerplätze in der Box) und deren Inhalt erscheinen nicht.
 - Druckliste, Bildauswahl und Masse bleiben im `localStorage` dieses Browsers gespeichert.
+- **Testdruck** druckt von jeder Grösse ein kurzes und ein langes Etikett mit Platzhaltern, Massangabe und
+  50-mm-Kontrolllinie (8 Seiten mit den Standardmassen), zum Anprobieren an den Boxen. Passt ein Mass
+  nicht, unter **Masse und Optionen** ändern; die Vorschau folgt sofort.
 
 ### Artikel
 
