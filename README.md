@@ -68,7 +68,8 @@ Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
 
 ### Boxen drucken
 
-A4 quer, Skalierung **100 %**, Kopf- und Fusszeilen aus. Geschnitten wird entlang der Schnittzeichen.
+A4 quer, Skalierung **100 %**, Kopf- und Fusszeilen aus. Geschnitten wird entlang der Schnittzeichen. Sie stehen an jeder Ecke aussen und innen, damit nach dem
+ersten Schnitt noch Zeichen für die übrigen Kanten bleiben.
 
 Die Masse sind Startwerte, keine vermessenen SAMLA-Wände. Unter **Masse und Optionen** lassen sie sich
 anpassen; dort gibt es auch eine 50-mm-Kontrolllinie, um die Skalierung zu prüfen.

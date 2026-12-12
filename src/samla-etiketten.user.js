@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.3.0
+// @version      1.4.0
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und für einzelne Artikel.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.3.0';
-  const STAND = '12.12.2026 11:48';
+  const VERSION = '1.4.0';
+  const STAND = '12.12.2026 12:05';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -280,9 +280,16 @@
       for (const y of [0, height]) {
         const outX = x === 0 ? 0 : BLEED + width + MARK.offset;
         const outY = y === 0 ? 0 : BLEED + height + MARK.offset;
-        // Waagrecht und senkrecht je auf der Schnittkante, ausserhalb des Etiketts.
-        marks.push(`<i class="mark h" style="left:${outX}mm;top:${BLEED + y - 0.1}mm"></i>`);
-        marks.push(`<i class="mark v" style="left:${BLEED + x - 0.1}mm;top:${outY}mm"></i>`);
+        // Innen gespiegelt: diese Striche bleiben, wenn der Rand daneben schon abgeschnitten ist.
+        const inX = BLEED + (x === 0 ? MARK.offset : width - MARK.offset - MARK.length);
+        const inY = BLEED + (y === 0 ? MARK.offset : height - MARK.offset - MARK.length);
+        // Waagrecht und senkrecht je auf der Schnittkante.
+        for (const left of [outX, inX]) {
+          marks.push(`<i class="mark h" style="left:${left}mm;top:${BLEED + y - 0.1}mm"></i>`);
+        }
+        for (const top of [outY, inY]) {
+          marks.push(`<i class="mark v" style="left:${BLEED + x - 0.1}mm;top:${top}mm"></i>`);
+        }
       }
     }
     return marks.join('');
