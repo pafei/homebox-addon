@@ -23,6 +23,10 @@ Homebox-Image bleibt unverändert, die Benutzer brauchen nichts zu installieren.
 geändert, zusätzlich `docker compose restart homebox-addon`. Der Stand von `main` ist damit der Stand
 in der Produktion.
 
+**Welche Version läuft?** Sie steht im Etiketten-Dialog oben neben dem Titel. Stimmt sie nach dem
+Neuladen nicht, ein in Tampermonkey installiertes Skript deaktivieren: läuft es, startet das vom Server
+nicht zusätzlich.
+
 **Zurück:** Im Tunnel wieder `http://homebox:7745` eintragen.
 
 ### Alternative: Tampermonkey (nur der eigene Browser)

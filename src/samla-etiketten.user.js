@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.2.0
+// @version      1.3.0
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und für einzelne Artikel.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -11,6 +11,10 @@
 
 (function () {
   'use strict';
+
+  // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
+  const VERSION = '1.3.0';
+  const STAND = '12.12.2026 11:48';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -405,6 +409,8 @@
   }
 
   const core = {
+    VERSION,
+    STAND,
     ITEM_FORMATS,
     photoOf,
     paginateItems,
@@ -1153,6 +1159,7 @@
         'header',
         {},
         el('h1', { textContent: 'Etiketten' }),
+        el('small', { textContent: `Version ${VERSION} · ${STAND}` }),
         el('nav', {}, ...Object.values(tabs)),
         status,
         printButton,

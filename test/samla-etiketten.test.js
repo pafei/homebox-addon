@@ -133,3 +133,9 @@ test('Testdruck: jede Grösse kurz und lang, mit angepassten Massen beschriftet'
   assert.equal(data.get('test-M-long').tiles.length, core.tileLimit('M', { M: { short: [200, 100] } }));
   assert.equal(core.paginate(core.testLabels().labels, true).length, 8);
 });
+
+test('angezeigte Version entspricht @version im Skriptkopf', () => {
+  const source = require('node:fs').readFileSync(require.resolve('../src/samla-etiketten.user.js'), 'utf8');
+  assert.equal(/@version\s+(\S+)/.exec(source)[1], core.VERSION);
+  assert.match(core.STAND, /^\d\d\.\d\d\.\d{4} \d\d:\d\d$/);
+});
