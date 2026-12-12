@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.1.1
+// @version      1.1.2
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und für einzelne Artikel.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -185,7 +185,7 @@
   const PRINT_CSS = `
     * { box-sizing: border-box; }
     body { margin: 0; font-family: Arial, sans-serif; color: #111; background: white; }
-    .page { width: ${PAGE.width}mm; height: ${PAGE.height}mm; overflow: hidden; display: flex;
+    .page { width: ${PAGE.width}mm; overflow: hidden; display: flex;
             flex-direction: column; align-items: center; gap: ${GAP}mm; break-after: page; }
     .page:last-child { break-after: auto; }
     .label-wrap { position: relative; padding: ${BLEED}mm; flex-shrink: 0; }
@@ -225,7 +225,8 @@
     @media screen {
       html { zoom: .6; background: #d9dee5; }
       body { background: transparent; padding: 12mm 0; }
-      .page { background: white; margin: 0 auto 24mm; box-shadow: 0 0 0 10mm white; }
+      /* Feste Höhe nur in der Vorschau: beim Drucken erzeugt sie in Firefox ein zweites Blatt. */
+      .page { height: ${PAGE.height}mm; background: white; margin: 0 auto 24mm; box-shadow: 0 0 0 10mm white; }
     }
     * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   `;
