@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.4.0
+// @version      1.4.1
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und für einzelne Artikel.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.4.0';
-  const STAND = '12.12.2026 12:05';
+  const VERSION = '1.4.1';
+  const STAND = '12.12.2026 12:06';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -233,6 +233,8 @@
     .page:last-child { break-after: auto; }
     .label-wrap { position: relative; padding: ${BLEED}mm; flex-shrink: 0; }
     .mark { position: absolute; background: #666; }
+    /* Innen bleiben die Striche auf dem Etikett, darum dezent. */
+    .mark.inner { background: #bbb; }
     .mark.h { width: ${MARK.length}mm; height: .2mm; }
     .mark.v { width: .2mm; height: ${MARK.length}mm; }
     .label { padding: 4mm; display: flex; flex-direction: column; gap: 2mm; overflow: hidden; }
@@ -284,11 +286,11 @@
         const inX = BLEED + (x === 0 ? MARK.offset : width - MARK.offset - MARK.length);
         const inY = BLEED + (y === 0 ? MARK.offset : height - MARK.offset - MARK.length);
         // Waagrecht und senkrecht je auf der Schnittkante.
-        for (const left of [outX, inX]) {
-          marks.push(`<i class="mark h" style="left:${left}mm;top:${BLEED + y - 0.1}mm"></i>`);
+        for (const [left, tone] of [[outX, ''], [inX, ' inner']]) {
+          marks.push(`<i class="mark h${tone}" style="left:${left}mm;top:${BLEED + y - 0.1}mm"></i>`);
         }
-        for (const top of [outY, inY]) {
-          marks.push(`<i class="mark v" style="left:${BLEED + x - 0.1}mm;top:${top}mm"></i>`);
+        for (const [top, tone] of [[outY, ''], [inY, ' inner']]) {
+          marks.push(`<i class="mark v${tone}" style="left:${BLEED + x - 0.1}mm;top:${top}mm"></i>`);
         }
       }
     }
