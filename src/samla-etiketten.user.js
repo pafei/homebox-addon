@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.6.3
+// @version      1.7.0
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und Artikel, mit Vorschau beim Bearbeiten einer Box.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.6.3';
-  const STAND = '13.12.2026 18:25';
+  const VERSION = '1.7.0';
+  const STAND = '13.12.2026 18:45';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -24,8 +24,9 @@
     XS: { litres: 5, short: [120, 75], long: [180, 75] },
     S: { litres: 11, short: [180, 80], long: [240, 80] },
     M: { litres: 22, single: [180, 210] }, // ein Format für alle Seiten, siehe singleLabelHtml
-    L: { litres: 45, short: [240, 140], long: [270, 140] },
-    XL: { litres: 65, short: [240, 170], long: [270, 170] },
+    // column: Breite der Bildspalte; so bleiben über 40 % der Fläche für die Beschriftung.
+    L: { litres: 45, single: [297, 210], column: 100 }, // ganzes Blatt, kein Schnitt
+    XL: { litres: 65, single: [270, 210], column: 90 },
   };
 
   // Alle Längen in mm. A4 quer mit 10 mm Seitenrand.
@@ -39,7 +40,7 @@
 
   // Einzelformat: A4 quer ohne Seitenrand, oben links angelegt, damit nur ein Schnitt nötig ist.
   const SHEET = { width: 297, height: 210 };
-  const SINGLE_LIMITS = { minWidth: 160, maxWidth: 250, minHeight: 180, maxHeight: 210 };
+  const SINGLE_LIMITS = { minWidth: 160, maxWidth: 297, minHeight: 180, maxHeight: 210 };
   const SINGLE_COPIES = 2;
   const SINGLE_IMAGES = 2;
 
@@ -506,6 +507,19 @@
     .text ul, .text ol { padding-left: 1.2em; }
     .photos { display: flex; gap: 4mm; flex-shrink: 0; }
     .photos img { flex: 1; min-width: 0; height: 100%; object-fit: contain; }
+    /* L und XL: Kopf über die ganze Breite, darunter Beschriftung links und Bildspalte rechts. */
+    .label.wide { display: grid; padding: 8mm; gap: 3mm 5mm; grid-template-columns: minmax(0, 1fr) var(--column);
+                  grid-template-rows: 44mm minmax(0, 1fr); }
+    .wide .head { grid-column: 1 / -1; height: 44mm; min-height: 44mm; }
+    .wide .number { font-size: 170pt; line-height: 44mm; }
+    .wide .eyebrow { font-size: 9pt; }
+    .wide .name { font-size: 16pt; }
+    .wide .path { font-size: 11pt; }
+    .wide .qr { width: 36mm; height: 36mm; flex-basis: 36mm; }
+    .wide .text { font-size: 28pt; }
+    .wide .text.full { grid-column: 1 / -1; }
+    .wide .photos { flex-direction: column; min-height: 0; gap: 3mm; }
+    .wide .photos img { flex: 1 1 0; width: 100%; height: 0; min-height: 0; }
     .cutmark { position: absolute; background: #666; }
     .cutmark.v { width: .2mm; height: 5mm; }
     .cutmark.h { width: 5mm; height: .2mm; }
@@ -576,7 +590,8 @@
   /** Schnittzeichen dort, wo geschnitten wird; der Blattrand ist schon der Etikettenrand. */
   function singleMarksHtml(width, height) {
     const mark = (direction, left, top) => `<i class="cutmark ${direction}" style="left:${left}mm;top:${top}mm"></i>`;
-    const marks = [mark('v', width - 0.1, 4), mark('v', width - 0.1, SHEET.height - 9)];
+    const marks = [];
+    if (width < SHEET.width) marks.push(mark('v', width - 0.1, 4), mark('v', width - 0.1, SHEET.height - 9));
     if (height < SHEET.height) marks.push(mark('h', 4, height - 0.1), mark('h', width - 9, height - 0.1));
     return marks.join('');
   }
@@ -589,9 +604,11 @@
     const { box, width, height } = label;
     const number = box.name.split('_')[1];
     const text = markdownHtml(box.description);
+    const { column } = PROFILES[box.size];
     const photos = data.images.map((src) => `<img src="${escapeHtml(src)}" alt="">`).join('');
     return `${singleMarksHtml(width, height)}
-      <article class="label single" data-box="${escapeHtml(box.name)}" style="width:${width}mm;height:${height}mm">
+      <article class="label single${column ? ' wide' : ''}" data-box="${escapeHtml(box.name)}"
+               style="width:${width}mm;height:${height}mm${column ? `;--column:${column}mm` : ''}">
         <div class="head">
           <div class="number">${escapeHtml(number)}</div>
           <div class="identity">
@@ -601,8 +618,8 @@
           </div>
           <img class="qr" src="${escapeHtml(data.qr)}" alt="QR-Code">
         </div>
-        <div class="text">${text}</div>
-        ${photos ? `<div class="photos" style="height:${Math.round((height * 660) / 210) / 10}mm">${photos}</div>` : ''}
+        <div class="text${photos ? '' : ' full'}">${text}</div>
+        ${photos ? `<div class="photos"${column ? '' : ` style="height:${Math.round((height * 660) / 210) / 10}mm"`}>${photos}</div>` : ''}
       </article>`;
   }
 
@@ -611,7 +628,8 @@
     const cut = new Set();
     for (const text of doc.querySelectorAll('.label.single .text')) {
       const overflows = () => text.scrollHeight > text.clientHeight + 1 || text.scrollWidth > text.clientWidth + 1;
-      for (let size = 23; size >= 14 && overflows(); size--) text.style.fontSize = `${size}pt`;
+      const base = text.closest('.label').classList.contains('wide') ? 28 : 24; // wie im Stylesheet
+      for (let size = base - 1; size >= 14 && overflows(); size--) text.style.fontSize = `${size}pt`;
       // Erst wenn auch die kleinste Schrift nicht reicht, lange Wörter trennen.
       if (text.scrollWidth > text.clientWidth + 1) text.classList.add('wrap');
       if (overflows()) cut.add(text.closest('.label').dataset.box);
@@ -908,9 +926,14 @@
       chosen = await Promise.all(selectTiles(candidates, picks, SINGLE_IMAGES).map(load));
     } else {
       const own = candidates.filter((candidate) => candidate.own);
+      const pool = own.length ? own : candidates;
+      // In der Bildspalte haben zwei Bilder jeder Ausrichtung Platz.
+      if (PROFILES[box.size].column) {
+        return { candidates, chosen: await Promise.all(pool.slice(0, SINGLE_IMAGES).map(load)) };
+      }
       const loaded = [];
       // Einige mehr ansehen, falls nach einem Hochformat erst später ein zweites folgt.
-      for (const candidate of (own.length ? own : candidates).slice(0, 4)) {
+      for (const candidate of pool.slice(0, 4)) {
         loaded.push(await load(candidate));
         chosen = chooseImages(loaded);
         if (chosen.length === SINGLE_IMAGES || chosen[0].width > chosen[0].height) break;

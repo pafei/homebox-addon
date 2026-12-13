@@ -27,12 +27,14 @@ test('Boxen werden gefiltert und numerisch sortiert', () => {
 });
 
 test('angepasste Masse werden begrenzt, leere Werte ignoriert', () => {
-  assert.deepEqual(core.dimensions('L', 'short'), [240, 140]);
-  assert.deepEqual(core.dimensions('L', 'short', { L: { short: [999, ''] } }), [270, 140]);
+  assert.deepEqual(core.dimensions('S', 'short'), [180, 80]);
+  assert.deepEqual(core.dimensions('S', 'short', { S: { short: [999, ''] } }), [270, 80]);
+  assert.deepEqual(core.dimensions('L', 'single'), [297, 210]);
+  assert.deepEqual(core.dimensions('XL', 'single'), [270, 210]);
   assert.deepEqual(core.dimensions('M', 'single'), [180, 210]);
   // Alte Anpassungen für kurz und lang gelten beim Einzelformat nicht.
   assert.deepEqual(core.dimensions('M', 'single', { M: { short: [200, 100] } }), [180, 210]);
-  assert.deepEqual(core.dimensions('M', 'single', { M: { single: [999, 1] } }), [250, 180]);
+  assert.deepEqual(core.dimensions('M', 'single', { M: { single: [999, 1] } }), [297, 180]);
 });
 
 test('Bilder: ohne Auswahl die ersten mit Foto, sonst die gewählten', () => {
@@ -43,7 +45,7 @@ test('Bilder: ohne Auswahl die ersten mit Foto, sonst die gewählten', () => {
   assert.deepEqual(ids([], 3), []);
   assert.equal(core.tileLimit('S'), 3);
   assert.equal(core.tileLimit('M'), 2);
-  assert.equal(core.tileLimit('L'), 4);
+  assert.equal(core.tileLimit('XL'), 2);
 });
 
 test('Druckliste ergibt je Box kurze und lange Etiketten', () => {
@@ -200,17 +202,17 @@ test('Texte aus Homebox werden im Druckdokument maskiert', () => {
 });
 
 test('Testdruck: jedes Format jeder Grösse, mit angepassten Massen beschriftet', () => {
-  const { labels, data } = core.testLabels({ L: { short: [200, 100] } });
+  const { labels, data } = core.testLabels({ S: { short: [200, 100] } });
   assert.deepEqual(
     labels.map((l) => `${l.box.size} ${l.side}`),
     Object.keys(core.PROFILES).flatMap((size) => core.sidesOf(size).map((side) => `${size} ${side}`)),
   );
-  const medium = labels.find((l) => l.box.id === 'test-L-short');
+  const medium = labels.find((l) => l.box.id === 'test-S-short');
   assert.deepEqual([medium.width, medium.height], [200, 100]);
-  assert.ok(medium.box.description.startsWith('TESTDRUCK L kurz: 200 × 100 mm'));
-  assert.equal(data.get('test-L-long').tiles.length, core.tileLimit('L', { L: { short: [200, 100] } }));
+  assert.ok(medium.box.description.startsWith('TESTDRUCK S kurz: 200 × 100 mm'));
+  assert.equal(data.get('test-S-long').tiles.length, core.tileLimit('S', { S: { short: [200, 100] } }));
   assert.equal(data.get('test-M').images.length, 2);
-  assert.equal(core.paginate(core.testLabels().labels, true).length, 7);
+  assert.equal(core.paginate(core.testLabels().labels, true).length, 5);
 });
 
 test('Hinweise: Leerzeile fehlt nur, wenn Zeilen zum Titel verschmelzen', () => {
@@ -264,6 +266,26 @@ test('Beschreibungsfeld: Kennung liegt bei Homebox auf einem div um das textarea
   });
   assert.equal(core.findDescriptionField(doc(['weg', 'name', 'd', 'n'])), description);
   assert.equal(core.findDescriptionField(doc(['name'])), null);
+});
+
+test('L und XL: Bildspalte, Schnittzeichen nur bei XL, Beschriftung über 40 %', () => {
+  const html = (size, images) => {
+    const [box] = core.toBoxes([{ id: 'a', name: `Box_7_${size}`, description: 'Winter' }]);
+    const [width, height] = core.dimensions(size, 'single');
+    const data = new Map([['a', { path: [], qr: 'data:,', images }]]);
+    return core.documentHtml([[{ box, side: 'single', width, height }]], data, false).split('<body>')[1];
+  };
+  assert.ok(html('L', ['data:,1']).includes('class="label single wide"'));
+  assert.ok(html('L', ['data:,1']).includes('<div class="photos"><img'));
+  assert.ok(html('L', []).includes('class="text full"'));
+  assert.ok(!html('L', []).includes('cutmark'));
+  assert.ok(html('XL', []).includes('class="cutmark v" style="left:269.9mm'));
+  for (const size of ['L', 'XL']) {
+    const [width, height] = core.dimensions(size, 'single');
+    // Rand 8 mm, Kopf 44 mm, Abstände 3 und 5 mm
+    const text = (width - 16 - 5 - core.PROFILES[size].column) * (height - 16 - 44 - 3);
+    assert.ok(text / (width * height) > 0.4, size);
+  }
 });
 
 test('angezeigte Version entspricht @version im Skriptkopf', () => {
