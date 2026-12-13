@@ -63,8 +63,8 @@ Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
 | XS | 148 × 85 mm | Nummer links, daneben Beschriftung, darunter ein Bild |
 | S | 180 × 85 mm (kurz), 240 × 85 mm (lang) | wie XS; lang mit dem Bild rechts |
 | M | 180 × 210 mm | Kopf, Beschriftung, Bilder |
-| L | 297 × 210 mm (ganzes Blatt) | Kopf, darunter Beschriftung und Bildspalte |
-| XL, XXL | 270 × 210 mm | wie L |
+| L, XXL | 297 × 210 mm (ganzes Blatt) | Kopf, darunter Beschriftung und Bildspalte |
+| XL | 270 × 210 mm | wie L |
 
 - **Nummer:** übergross, dazu Name, Lagerpfad und QR-Code.
 - **Beschriftung:** die Beschreibung der Box, mit Markdown.
@@ -106,8 +106,8 @@ der Schnittzeichen. Die Etiketten liegen am Blattrand:
 
 - **XS:** vier je Blatt, ein senkrechter und zwei waagrechte Schnitte.
 - **S:** lang oben, kurz unten, vier Schnitte.
-- **M, XL und XXL:** ein Etikett je Blatt, ein Schnitt.
-- **L:** ein Etikett füllt das Blatt, kein Schnitt.
+- **M und XL:** ein Etikett je Blatt, ein Schnitt.
+- **L und XXL:** ein Etikett füllt das Blatt, kein Schnitt.
 
 Die Masse sind Startwerte, keine vermessenen SAMLA-Wände. Unter **Masse und Optionen** lassen sie sich
 anpassen; dort gibt es auch eine 50-mm-Kontrolllinie, um die Skalierung zu prüfen.

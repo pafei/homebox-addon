@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.10.0
+// @version      1.10.1
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und Artikel, mit Vorschau beim Bearbeiten einer Box.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.10.0';
-  const STAND = '13.12.2026 19:22';
+  const VERSION = '1.10.1';
+  const STAND = '13.12.2026 19:30';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -33,7 +33,7 @@
     // Die Bildspalten lassen über 40 % der Fläche für die Beschriftung.
     L: { litres: 45, layout: 'column', single: [297, 210], column: 100, images: 2 }, // ganzes Blatt, kein Schnitt
     XL: { litres: 65, layout: 'column', single: [270, 210], column: 90, images: 2 },
-    XXL: { litres: 130, layout: 'column', single: [270, 210], column: 90, images: 2 }, // wie XL
+    XXL: { litres: 130, layout: 'column', single: [297, 210], column: 100, images: 2 }, // wie L
   };
 
   // Schriftgrösse der Beschriftung in pt: normal und kleinstmöglich.
@@ -443,7 +443,7 @@
     .tall .photos { gap: 4mm; flex-shrink: 0; }
     .tall .photos img { flex: 1; height: 100%; }
 
-    /* L und XL: Kopf über die ganze Breite, darunter Beschriftung links und Bildspalte rechts. */
+    /* L, XL und XXL: Kopf über die ganze Breite, darunter Beschriftung links und Bildspalte rechts. */
     .column { padding: 8mm; display: grid; gap: 3mm 5mm; grid-template-columns: minmax(0, 1fr) var(--column);
               grid-template-rows: 44mm minmax(0, 1fr); }
     .column .head { grid-column: 1 / -1; }

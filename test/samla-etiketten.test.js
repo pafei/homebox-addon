@@ -30,7 +30,7 @@ test('angepasste Masse werden begrenzt, leere Werte ignoriert', () => {
   assert.deepEqual(core.dimensions('L', 'single'), [297, 210]);
   assert.deepEqual(core.dimensions('XL', 'single'), [270, 210]);
   assert.deepEqual(core.parseBoxName('Box_4_xxl'), { nr: 4, size: 'XXL' });
-  assert.deepEqual(core.PROFILES.XXL, { ...core.PROFILES.XL, litres: 130 });
+  assert.deepEqual(core.PROFILES.XXL, { ...core.PROFILES.L, litres: 130 });
   assert.deepEqual(core.dimensions('M', 'single'), [180, 210]);
   // Alte Anpassungen für kurz und lang gelten beim Einzelformat nicht.
   assert.deepEqual(core.dimensions('M', 'single', { M: { short: [200, 100] } }), [180, 210]);
@@ -280,7 +280,7 @@ test('Beschreibungsfeld: Kennung liegt bei Homebox auf einem div um das textarea
   assert.equal(core.findDescriptionField(doc(['name'])), null);
 });
 
-test('L und XL: Bildspalte, Schnittzeichen nur bei XL, Beschriftung über 40 %', () => {
+test('L, XL und XXL: Bildspalte, Schnittzeichen nur bei XL, Beschriftung über 40 %', () => {
   const html = (size, images) => {
     const [box] = core.toBoxes([{ id: 'a', name: `Box_7_${size}`, description: 'Winter' }]);
     const [width, height] = core.dimensions(size, 'single');
@@ -291,8 +291,9 @@ test('L und XL: Bildspalte, Schnittzeichen nur bei XL, Beschriftung über 40 %',
   assert.ok(html('L', ['data:,1']).includes('<div class="photos"><img'));
   assert.ok(html('L', []).includes('class="text full"'));
   assert.ok(!html('L', []).includes('cutmark'));
+  assert.ok(!html('XXL', []).includes('cutmark'));
   assert.ok(html('XL', []).includes('class="cutmark v" style="left:269.9mm'));
-  for (const size of ['L', 'XL']) {
+  for (const size of ['L', 'XL', 'XXL']) {
     const [width, height] = core.dimensions(size, 'single');
     // Rand 8 mm, Kopf 44 mm, Abstände 3 und 5 mm
     const text = (width - 16 - 5 - core.PROFILES[size].column) * (height - 16 - 44 - 3);
