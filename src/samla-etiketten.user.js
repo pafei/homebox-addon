@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.5.1
-// @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und für einzelne Artikel.
+// @version      1.6.0
+// @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und Artikel, mit Vorschau beim Bearbeiten einer Box.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
 // @noframes
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.5.1';
-  const STAND = '13.12.2026 17:59';
+  const VERSION = '1.6.0';
+  const STAND = '13.12.2026 18:01';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -381,6 +381,53 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Hinweise zur Beschreibung beim Bearbeiten einer Box
+  // ---------------------------------------------------------------------------
+
+  /** Zeilen, die ein Etikett ohne Einzelformat von der Beschreibung zeigt. */
+  const descriptionLines = (height) => (isCompact(height) ? 2 : 3);
+
+  /**
+   * Was beim Druck dieser Beschreibung zu beachten ist. measured stammt aus der Vorschau:
+   * { cut: passt nicht, size: verkleinerte Schrift in pt, lines: gedruckte Zeilen }.
+   * short ist der Minitext der ersten Warnung, ohne Warnung null.
+   */
+  function descriptionHints(text, size, measured = {}) {
+    const single = Boolean(PROFILES[size].single);
+    const warnings = [];
+    const infos = [];
+    if (measured.cut) {
+      warnings.push(
+        single
+          ? ['Text wird abgeschnitten', 'Die Beschriftung passt auch in kleinster Schrift nicht. Bitte kürzen.']
+          : [`Nur ${measured.lines} Zeilen werden gedruckt`, 'Der Rest der Beschreibung fehlt auf dem Etikett.'],
+      );
+    }
+    const blocks = markdownBlocks(text);
+    const automaticTitle = blocks[0]?.type === 'p' && !blocks.some((block) => /^h/.test(block.type));
+    // Zeilen ohne Leerzeile dazwischen (und ohne erzwungenen Umbruch) verschmelzen zum Titel.
+    if (single && automaticTitle && blocks[0].lines.slice(0, -1).some((line) => !line.endsWith('\n'))) {
+      warnings.push([
+        'Leerzeile nach dem Titel einfügen',
+        'Die ersten Zeilen werden zusammen zum grossen Titel. Nach dem Titel eine Leerzeile lassen.',
+      ]);
+    }
+    if (/<\/?[a-z][^>]*>|!\[[^\]]*\]\(|^\s*(```|~~~|\|)/im.test(text)) {
+      warnings.push([
+        'Teile werden nicht so gedruckt',
+        'HTML, Tabellen und Codeblöcke erscheinen als Text, Bilder im Text fehlen.',
+      ]);
+    }
+    if (!String(text).trim()) infos.push('Noch leer: Das Etikett hat keine Beschriftung.');
+    if (!measured.cut && measured.size) infos.push(`Die Schrift wird auf ${measured.size} pt verkleinert.`);
+    return {
+      level: warnings.length ? 'warn' : 'info',
+      short: warnings[0]?.[0] ?? null,
+      messages: [...warnings.map(([, message]) => message), ...infos],
+    };
+  }
+
+  // ---------------------------------------------------------------------------
   // Druckdokument (Design B, Bildkatalog)
   // ---------------------------------------------------------------------------
 
@@ -575,6 +622,14 @@
     return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Etiketten</title><style>${PRINT_CSS}</style></head><body>${body}</body></html>`;
   }
 
+  /** Ein einzelnes Etikett ohne Blatt und Schnittzeichen, in Originalgrösse. */
+  function previewHtml(label, data) {
+    const body = label.side === 'single' ? singleLabelHtml(label, data) : labelHtml(label, data);
+    const css = `html { zoom: 1 !important; background: white !important; overflow: hidden; } body { padding: 0 !important; }
+      .label-wrap { padding: 0; } .mark, .cutmark { display: none; }`;
+    return `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${PRINT_CSS}${css}</style></head><body>${body}</body></html>`;
+  }
+
   const itemCss = ({ css, page: [width, height] }) => `
     * { box-sizing: border-box; }
     body { margin: 0; font-family: Arial, sans-serif; color: #111; background: white; }
@@ -672,6 +727,8 @@
     markdownHtml,
     plainText,
     fitTexts,
+    descriptionHints,
+    previewHtml,
     sidesOf,
     expandLabels,
     testLabels,
@@ -807,6 +864,48 @@
     };
   }
 
+  /**
+   * Bilder fürs Einzelformat. Eine eigene Auswahl wird vollständig gedruckt; ohne Auswahl gelten die
+   * Fotos am Lagerplatz, sonst die ersten Gegenstände, als ein Querformat oder zwei Hochformate.
+   */
+  async function singleSelection(repository, box, picks) {
+    const [entity, items] = await Promise.all([repository.entity(box.id), repository.items(box.id)]);
+    const candidates = singleCandidates(box.id, photosOf(entity), items);
+    const load = async (candidate) => {
+      const photo = { id: candidate.imageId || candidate.thumbnailId, thumbnailId: candidate.thumbnailId || null };
+      return { candidate, ...(await measure(await repository.photo(candidate.entityId, photo))) };
+    };
+    let chosen = [];
+    if (picks) {
+      chosen = await Promise.all(selectTiles(candidates, picks, SINGLE_IMAGES).map(load));
+    } else {
+      const own = candidates.filter((candidate) => candidate.own);
+      const loaded = [];
+      // Einige mehr ansehen, falls nach einem Hochformat erst später ein zweites folgt.
+      for (const candidate of (own.length ? own : candidates).slice(0, 4)) {
+        loaded.push(await load(candidate));
+        chosen = chooseImages(loaded);
+        if (chosen.length === SINGLE_IMAGES || chosen[0].width > chosen[0].height) break;
+      }
+    }
+    return { candidates, chosen };
+  }
+
+  /** Alles, was labelHtml bzw. singleLabelHtml zu einer Box brauchen. */
+  async function labelData(repository, box, picks, overrides) {
+    const [path, qr] = await Promise.all([repository.path(box.id), repository.qr(`/location/${box.id}`)]);
+    if (PROFILES[box.size].single) {
+      const { chosen } = await singleSelection(repository, box, picks);
+      return { path, qr, images: chosen.map((image) => image.src) };
+    }
+    const items = await repository.items(box.id);
+    const chosen = selectTiles(items, picks, tileLimit(box.size, overrides));
+    const tiles = await Promise.all(
+      chosen.map(async (item) => ({ name: item.name, image: await repository.image(item) })),
+    );
+    return { path, qr, tiles, more: items.length - tiles.length };
+  }
+
   // ---------------------------------------------------------------------------
   // Oberfläche
   // ---------------------------------------------------------------------------
@@ -931,7 +1030,9 @@
 
     async function renderPictures(box, container) {
       try {
-        const single = PROFILES[box.size].single ? await singleSelection(box) : null;
+        const single = PROFILES[box.size].single
+          ? await singleSelection(repository, box, state.queue[box.id]?.picks)
+          : null;
         const items = single ? [] : await repository.items(box.id);
         const entry = state.queue[box.id];
         if (!entry) return;
@@ -1036,55 +1137,6 @@
       sizeTable.replaceChildren(header, ...rows);
     }
 
-    /**
-     * Bilder fürs Einzelformat. Eine eigene Auswahl wird vollständig gedruckt; ohne Auswahl gelten die
-     * Fotos am Lagerplatz, sonst die ersten Gegenstände, als ein Querformat oder zwei Hochformate.
-     */
-    async function singleSelection(box) {
-      const [entity, items] = await Promise.all([repository.entity(box.id), repository.items(box.id)]);
-      const candidates = singleCandidates(box.id, photosOf(entity), items);
-      const { picks } = state.queue[box.id];
-      const load = async (candidate) => {
-        const photo = { id: candidate.imageId || candidate.thumbnailId, thumbnailId: candidate.thumbnailId || null };
-        return { candidate, ...(await measure(await repository.photo(candidate.entityId, photo))) };
-      };
-      let chosen = [];
-      if (picks) {
-        chosen = await Promise.all(selectTiles(candidates, picks, SINGLE_IMAGES).map(load));
-      } else {
-        const own = candidates.filter((candidate) => candidate.own);
-        const loaded = [];
-        // Einige mehr ansehen, falls nach einem Hochformat erst später ein zweites folgt.
-        for (const candidate of (own.length ? own : candidates).slice(0, 4)) {
-          loaded.push(await load(candidate));
-          chosen = chooseImages(loaded);
-          if (chosen.length === SINGLE_IMAGES || chosen[0].width > chosen[0].height) break;
-        }
-      }
-      return { candidates, chosen };
-    }
-
-    async function labelData(box) {
-      if (PROFILES[box.size].single) {
-        const [path, qr, images] = await Promise.all([
-          repository.path(box.id),
-          repository.qr(`/location/${box.id}`),
-          singleSelection(box),
-        ]);
-        return { path, qr, images: images.chosen.map((image) => image.src) };
-      }
-      const [items, path, qr] = await Promise.all([
-        repository.items(box.id),
-        repository.path(box.id),
-        repository.qr(`/location/${box.id}`),
-      ]);
-      const chosen = selectTiles(items, state.queue[box.id].picks, tileLimit(box.size, state.dimensions));
-      const tiles = await Promise.all(
-        chosen.map(async (item) => ({ name: item.name, image: await repository.image(item) })),
-      );
-      return { path, qr, tiles, more: items.length - tiles.length };
-    }
-
     const addAll = el('button', { textContent: 'Alle angezeigten wählen' });
     addAll.onclick = () => {
       const term = search.value.trim().toLowerCase();
@@ -1171,7 +1223,7 @@
         const data = new Map();
         // Nacheinander, damit eine lange Liste den Server nicht überrollt.
         for (const box of new Set(labels.map((label) => label.box))) {
-          data.set(box.id, await labelData(box));
+          data.set(box.id, await labelData(repository, box, state.queue[box.id].picks, state.dimensions));
           if (isStale()) return null;
         }
         const pages = paginate(labels, state.ruler);
@@ -1483,6 +1535,200 @@
     show(state.mode);
   }
 
+  const HINT_CSS = `
+    :host { display: block; margin-top: 6px; font-size: 13px; }
+    * { box-sizing: border-box; }
+    button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 2px 4px;
+             font: inherit; color: inherit; cursor: pointer; border-radius: 4px; }
+    button .icon { font-size: 16px; line-height: 1; }
+    button.warn { color: #b45309; font-weight: bold; }
+    .panel { border: 1px solid #8886; border-radius: 6px; padding: 8px 12px; margin-top: 4px; }
+    .panel p, .panel ul { margin: 0 0 8px; }
+    .panel ul { padding-left: 18px; font-weight: bold; }
+    .small { opacity: .7; font-size: 12px; }
+    /* Zugeklappt nur unsichtbar: ohne Layout liesse sich nicht messen, ob der Text passt. */
+    .preview { position: relative; overflow: hidden; background: white; border: 1px solid #ccd4dd; }
+    .closed .panel { visibility: hidden; height: 0; overflow: hidden; margin: 0; padding-top: 0; padding-bottom: 0;
+                     border: 0; }
+    iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; }
+  `;
+
+  const PX_PER_MM = 96 / 25.4;
+  const EMPTY_IMAGE = 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=';
+
+  /**
+   * Zeigt unter der Beschreibung einer Box, wie sie gedruckt wird. Liest die Felder von Homebox nur;
+   * findet sich das Feld nicht, passiert nichts. tick() läuft regelmässig, weil Homebox die Seite
+   * jederzeit neu aufbauen kann.
+   */
+  function createEditHint() {
+    let current = null; // { id, textarea, nameInput, entity, repository, host, ... }
+    let loading = false;
+
+    const remove = () => {
+      current?.host.remove();
+      current = null;
+    };
+
+    /** Das erste beschriftete Textfeld ist die Beschreibung (vor den Notizen). */
+    const findTextarea = () =>
+      [...document.querySelectorAll('textarea')].find(
+        (t) => t.id && document.querySelector(`label[for="${CSS.escape(t.id)}"]`),
+      );
+
+    /** Der Name steht im letzten Textfeld vor der Beschreibung. */
+    const findNameInput = (textarea) =>
+      [...document.querySelectorAll('input[type="text"], input:not([type])')]
+        .filter((input) => input.compareDocumentPosition(textarea) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .pop();
+
+    async function attach(id, textarea) {
+      const entity = await getJson(`/entities/${id}`);
+      // Stimmt der Inhalt nicht, ist es nicht das Beschreibungsfeld.
+      if (textarea.value.trim() !== (entity.description || '').trim()) return;
+      const nameInput = findNameInput(textarea);
+      const host = el('div', { id: 'samla-hinweis' });
+      const root = host.attachShadow({ mode: 'open' });
+      for (const type of ['keydown', 'keyup', 'keypress']) {
+        // Ctrl+S und Co. sollen weiter bei Homebox ankommen.
+        host.addEventListener(type, (e) => e.ctrlKey || e.metaKey || e.stopPropagation());
+      }
+      const toggle = el('button', { type: 'button' });
+      const messages = el('ul');
+      const help = el('p');
+      const note = el('p', { className: 'small' });
+      const frame = el('iframe', { title: 'Vorschau des Etiketts' });
+      const preview = el('div', { className: 'preview' }, frame);
+      const box = el('div', { className: 'closed' }, toggle, el('div', { className: 'panel' }, messages, help, preview, note));
+      root.append(el('style', { textContent: HINT_CSS }), box);
+      const hint = {
+        id, textarea, entity, host, toggle, messages, help, note, frame, preview,
+        nameInput: nameInput?.value.trim() === entity.name.trim() ? nameInput : null,
+        repository: createRepository(),
+        open: false,
+        seen: null,
+        rendered: null,
+        run: 0,
+      };
+      toggle.onclick = () => {
+        hint.open = !hint.open;
+        box.className = hint.open ? '' : 'closed';
+        hint.rendered = null; // offen mit echten Bildern neu zeichnen
+        tick();
+      };
+      remove();
+      current = hint;
+    }
+
+    async function render(hint, name, text) {
+      const run = ++hint.run;
+      const parsed = parseBoxName(name);
+      hint.host.hidden = !parsed;
+      if (!parsed) return;
+      const state = loadState();
+      const entry = state.queue[hint.id];
+      const picks = entry?.picks ?? null;
+      const side = sidesOf(parsed.size)[0];
+      const [width, height] = dimensions(parsed.size, side, state.dimensions);
+      const box = { id: hint.id, name: name.trim(), description: text.trim(), ...parsed };
+      let data;
+      let failed = false;
+      try {
+        if (hint.open) data = await labelData(hint.repository, box, picks, state.dimensions);
+      } catch (error) {
+        console.warn('[SAMLA-Etiketten]', error);
+        failed = true;
+      }
+      // Zum Messen genügen Platzhalter; für die Texthöhe zählt nur, ob es Bilder gibt.
+      if (!data) {
+        let images = [];
+        if (side === 'single') {
+          const items = await hint.repository.items(hint.id).catch(() => []);
+          const candidates = singleCandidates(hint.id, photosOf(hint.entity), items);
+          if (selectTiles(candidates, picks, SINGLE_IMAGES).length) images = [EMPTY_IMAGE];
+        }
+        data = { path: [], qr: EMPTY_IMAGE, images, tiles: [], more: 0 };
+      }
+      if (run !== hint.run) return;
+
+      const show = (measured) => {
+        const result = descriptionHints(text, box.size, measured);
+        const icon = result.level === 'warn' ? '⚠' : 'ⓘ';
+        hint.toggle.replaceChildren(
+          el('span', { className: 'icon', textContent: icon }),
+          el('span', { textContent: result.short ?? (hint.open ? 'Etikett' : '') }),
+        );
+        hint.toggle.className = result.level;
+        hint.toggle.title = result.short ?? 'So wird die Beschreibung auf dem Etikett gedruckt';
+        hint.toggle.setAttribute('aria-expanded', String(hint.open));
+        hint.messages.replaceChildren(...result.messages.map((message) => el('li', { textContent: message })));
+        hint.messages.hidden = !result.messages.length;
+      };
+      hint.help.textContent =
+        side === 'single'
+          ? 'Die Beschreibung ist die grosse Beschriftung auf dem Etikett. #, ## und ### sind Titel; ohne Titel ' +
+            'wird der erste Absatz zum Titel. Ein neuer Absatz beginnt nach einer Leerzeile. Listen, **fett** und ' +
+            '*kursiv* funktionieren.'
+          : `Auf dem Etikett ${box.size} stehen höchstens ${descriptionLines(height)} Zeilen als einfacher Text.`;
+      hint.note.textContent =
+        'Vorschau mit dem noch nicht gespeicherten Text.' + (failed ? ' Bilder liessen sich nicht laden.' : '');
+
+      const fullWidth = width * PX_PER_MM;
+      const scale = Math.min(0.6, (hint.textarea.clientWidth - 26) / fullWidth || 0.6);
+      Object.assign(hint.frame.style, { width: `${width}mm`, height: `${height}mm`, transform: `scale(${scale})` });
+      Object.assign(hint.preview.style, {
+        width: `${fullWidth * scale + 2}px`,
+        height: `${height * PX_PER_MM * scale + 2}px`,
+      });
+      hint.frame.onload = () => {
+        if (run !== hint.run) return;
+        const doc = hint.frame.contentDocument;
+        const cut = Boolean(fitTexts(doc));
+        const description = doc.querySelector('.description');
+        show({
+          cut: cut || Boolean(description && description.scrollHeight > description.clientHeight + 1),
+          size: parseFloat(doc.querySelector('.text')?.style.fontSize) || null,
+          lines: descriptionLines(height),
+        });
+      };
+      show();
+      hint.frame.srcdoc = previewHtml({ box, side, width, height }, data);
+    }
+
+    async function tick() {
+      const id = /^\/location\/([0-9a-f-]{36})\/edit\/?$/i.exec(location.pathname)?.[1];
+      if (!id) return remove();
+      if (loading) return;
+      const textarea = findTextarea();
+      if (!textarea) return;
+      if (current?.id !== id || current.textarea !== textarea) {
+        remove();
+        loading = true;
+        try {
+          await attach(id, textarea);
+        } catch (error) {
+          console.warn('[SAMLA-Etiketten]', error);
+        } finally {
+          loading = false;
+        }
+        if (!current) return;
+      }
+      const hint = current;
+      // Direkt hinter das Eingabefeld, auch nachdem Homebox dort neu gezeichnet hat.
+      if (!hint.host.isConnected) textarea.parentElement.after(hint.host);
+      const name = hint.nameInput?.isConnected ? hint.nameInput.value : hint.entity.name;
+      const key = `${name}\n${textarea.value}`;
+      // Erst zeichnen, wenn sich zwischen zwei Durchläufen nichts mehr geändert hat.
+      const settled = hint.seen === key || hint.rendered === null;
+      hint.seen = key;
+      if (!settled || hint.rendered === key) return;
+      hint.rendered = key;
+      await render(hint, name, textarea.value);
+    }
+
+    return { tick };
+  }
+
   function start() {
     // Vom Server eingebunden und zusätzlich in Tampermonkey: nur einmal starten.
     if (document.getElementById('samla-etiketten')) return;
@@ -1539,7 +1785,11 @@
         console.warn('[SAMLA-Etiketten]', error);
       }
     }
-    setInterval(update, 500);
+    const editHint = createEditHint();
+    setInterval(() => {
+      update();
+      editHint.tick().catch((error) => console.warn('[SAMLA-Etiketten]', error));
+    }, 500);
     update();
   }
 

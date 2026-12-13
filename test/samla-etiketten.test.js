@@ -213,6 +213,40 @@ test('Testdruck: jedes Format jeder Grösse, mit angepassten Massen beschriftet'
   assert.equal(core.paginate(core.testLabels().labels, true).length, 7);
 });
 
+test('Hinweise: Leerzeile fehlt nur, wenn Zeilen zum Titel verschmelzen', () => {
+  const short = (text, size = 'M') => core.descriptionHints(text, size).short;
+  assert.equal(short('Winterkleider\nSkisocken'), 'Leerzeile nach dem Titel einfügen');
+  assert.equal(short('Winterkleider\n\nSkisocken\nMützen'), null);
+  assert.equal(short('Winterkleider  \nSkisocken'), null);
+  assert.equal(short('# Winter\nSkisocken'), null);
+  assert.equal(short('Winterkleider\nSkisocken', 'S'), null);
+});
+
+test('Hinweise: Abschneiden geht vor, nicht Druckbares wird gemeldet', () => {
+  const cut = core.descriptionHints('a\nb', 'M', { cut: true });
+  assert.equal(cut.level, 'warn');
+  assert.equal(cut.short, 'Text wird abgeschnitten');
+  assert.equal(cut.messages.length, 2);
+  assert.equal(core.descriptionHints('x', 'S', { cut: true, lines: 2 }).short, 'Nur 2 Zeilen werden gedruckt');
+  for (const text of ['<br>', '![a](b.png)', '| a | b |', '```']) {
+    assert.equal(core.descriptionHints(text, 'L').short, 'Teile werden nicht so gedruckt', text);
+  }
+});
+
+test('Hinweise: ohne Warnung nur Information', () => {
+  assert.deepEqual(core.descriptionHints('', 'M'), {
+    level: 'info', short: null, messages: ['Noch leer: Das Etikett hat keine Beschriftung.'],
+  });
+  assert.deepEqual(core.descriptionHints('Winter', 'M', { size: 18 }).messages, ['Die Schrift wird auf 18 pt verkleinert.']);
+});
+
+test('Vorschau: ein Etikett ohne Blatt, Text maskiert', () => {
+  const [box] = core.toBoxes([{ id: 'a', name: 'Box_1_M', description: '# <b>' }]);
+  const html = core.previewHtml({ box, side: 'single', width: 180, height: 210 }, { path: [], qr: 'data:,', images: [] });
+  assert.ok(html.includes('<h1>&lt;b&gt;</h1>'));
+  assert.ok(!html.includes('class="page'));
+});
+
 test('angezeigte Version entspricht @version im Skriptkopf', () => {
   const source = require('node:fs').readFileSync(require.resolve('../src/samla-etiketten.user.js'), 'utf8');
   assert.equal(/@version\s+(\S+)/.exec(source)[1], core.VERSION);

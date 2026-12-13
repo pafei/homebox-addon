@@ -74,6 +74,18 @@ Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
 - Unter **Bilder wählen** stehen die Fotos am Lagerplatz und jene der Gegenstände, frei kombinierbar. Eine
   eigene Auswahl (bis zu zwei) wird immer vollständig gedruckt.
 
+### Beim Bearbeiten einer Box
+
+Unter dem Feld **Beschreibung** eines Lagerplatzes `Box_…` steht ein Symbol. Es öffnet eine kurze Anleitung
+und eine Vorschau des Etiketts, die dem Tippen folgt (auch noch nicht gespeicherten Text).
+
+- **ⓘ:** nichts zu beachten; aufgeklappt steht allenfalls, dass die Schrift verkleinert wird.
+- **⚠ mit Kurztext:** Text wird abgeschnitten, bei M verschmelzen die ersten Zeilen zum Titel (Leerzeile
+  fehlt), oder HTML, Tabellen, Codeblöcke oder Bilder stehen im Text.
+- Für XS, S, L und XL zeigt die Vorschau die erste Etikettenseite (kurz).
+
+Das Skript liest die Eingabefelder nur. Baut Homebox die Seite einmal anders auf, fehlt einfach der Hinweis.
+
 ### Artikel
 
 - Im Reiter **Artikel** suchen und ankreuzen oder auf der Seite eines Artikels **+ Druckliste** wählen.
