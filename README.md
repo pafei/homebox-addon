@@ -71,10 +71,10 @@ Für alle Seiten der Box gleich: M 180 × 210 mm, L 297 × 210 mm (ganzes Blatt)
   - Listen, **fett** und *kursiv* funktionieren; Links erscheinen als Text, Bilder im Text fehlen.
   - Langer Text wird kleiner gesetzt; reicht das nicht, wird er abgeschnitten und der Dialog warnt.
 - **Bilder:** ohne Bildunterschrift. Von selbst kommen die Fotos am Lagerplatz, sonst Fotos der Gegenstände.
-  - M: unter der Beschriftung, ein Querformat oder zwei Hochformate.
+  - M: unter der Beschriftung, ein Querformat oder bis zu drei Hochformate.
   - L und XL: in einer Spalte rechts, bis zu zwei Bilder übereinander; ein einzelnes bekommt die ganze Spalte.
 - Unter **Bilder wählen** stehen die Fotos am Lagerplatz und jene der Gegenstände, frei kombinierbar. Eine
-  eigene Auswahl (bis zu zwei) wird immer vollständig gedruckt.
+  eigene Auswahl (M bis zu drei, L und XL bis zu zwei) wird immer vollständig gedruckt.
 
 ### Beim Bearbeiten einer Box
 

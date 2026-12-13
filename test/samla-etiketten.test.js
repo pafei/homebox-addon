@@ -44,7 +44,7 @@ test('Bilder: ohne Auswahl die ersten mit Foto, sonst die gewählten', () => {
   assert.deepEqual(ids(['4', 'gelöscht', '1', '2'], 3), ['4', '2']);
   assert.deepEqual(ids([], 3), []);
   assert.equal(core.tileLimit('S'), 3);
-  assert.equal(core.tileLimit('M'), 2);
+  assert.equal(core.tileLimit('M'), 3);
   assert.equal(core.tileLimit('XL'), 2);
 });
 
@@ -66,13 +66,15 @@ test('Einzelformat: jedes Etikett bekommt ein eigenes Blatt', () => {
   assert.deepEqual(core.paginate([low, single, single, low]), [[low, low], [single], [single]]);
 });
 
-test('Bilder im Einzelformat: ein Querformat oder zwei Hochformate', () => {
+test('Bilder auf M: ein Querformat oder bis zu drei Hochformate', () => {
   const wide = { width: 4, height: 3 };
   const tall = { width: 3, height: 4 };
-  assert.deepEqual(core.chooseImages([]), []);
-  assert.deepEqual(core.chooseImages([wide, tall, tall]), [wide]);
-  assert.deepEqual(core.chooseImages([tall]), [tall]);
-  assert.deepEqual(core.chooseImages([tall, wide, tall]), [tall, tall]);
+  const choose = (images) => core.chooseImages(images, 3);
+  assert.deepEqual(choose([]), []);
+  assert.deepEqual(choose([wide, tall, tall]), [wide]);
+  assert.deepEqual(choose([tall]), [tall]);
+  assert.deepEqual(choose([tall, wide, tall]), [tall, tall]);
+  assert.deepEqual(choose([tall, tall, wide, tall, tall]), [tall, tall, tall]);
 });
 
 test('Fotos eines Lagerplatzes: nur Fotos, Hauptfoto zuerst', () => {
@@ -211,7 +213,7 @@ test('Testdruck: jedes Format jeder Grösse, mit angepassten Massen beschriftet'
   assert.deepEqual([medium.width, medium.height], [200, 100]);
   assert.ok(medium.box.description.startsWith('TESTDRUCK S kurz: 200 × 100 mm'));
   assert.equal(data.get('test-S-long').tiles.length, core.tileLimit('S', { S: { short: [200, 100] } }));
-  assert.equal(data.get('test-M').images.length, 2);
+  assert.equal(data.get('test-M').images.length, 3);
   assert.equal(core.paginate(core.testLabels().labels, true).length, 5);
 });
 

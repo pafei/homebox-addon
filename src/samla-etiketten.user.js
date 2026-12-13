@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.7.1
+// @version      1.8.0
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und Artikel, mit Vorschau beim Bearbeiten einer Box.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.7.1';
-  const STAND = '13.12.2026 18:52';
+  const VERSION = '1.8.0';
+  const STAND = '13.12.2026 18:58';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -23,10 +23,10 @@
   const PROFILES = {
     XS: { litres: 5, short: [120, 75], long: [180, 75] },
     S: { litres: 11, short: [180, 80], long: [240, 80] },
-    M: { litres: 22, single: [180, 210] }, // ein Format für alle Seiten, siehe singleLabelHtml
+    M: { litres: 22, single: [180, 210], images: 3 }, // ein Format für alle Seiten, siehe singleLabelHtml
     // column: Breite der Bildspalte; so bleiben über 40 % der Fläche für die Beschriftung.
-    L: { litres: 45, single: [297, 210], column: 100 }, // ganzes Blatt, kein Schnitt
-    XL: { litres: 65, single: [270, 210], column: 90 },
+    L: { litres: 45, single: [297, 210], column: 100, images: 2 }, // ganzes Blatt, kein Schnitt
+    XL: { litres: 65, single: [270, 210], column: 90, images: 2 },
   };
 
   // Alle Längen in mm. A4 quer mit 10 mm Seitenrand.
@@ -42,7 +42,6 @@
   const SHEET = { width: 297, height: 210 };
   const SINGLE_LIMITS = { minWidth: 160, maxWidth: 297, minHeight: 180, maxHeight: 210 };
   const SINGLE_COPIES = 2;
-  const SINGLE_IMAGES = 2;
 
   // Artikel: zwei A5-Hälften je A4-Blatt, ohne Seitenrand, damit der Schnitt genau in der Mitte liegt.
   const ITEM_FORMATS = {
@@ -99,7 +98,7 @@
 
   /** Anzahl Bildkacheln; richtet sich nach dem niedrigeren der beiden Etiketten. */
   function tileLimit(size, overrides) {
-    if (PROFILES[size].single) return SINGLE_IMAGES;
+    if (PROFILES[size].single) return PROFILES[size].images;
     const height = Math.min(dimensions(size, 'short', overrides)[1], dimensions(size, 'long', overrides)[1]);
     return isCompact(height) ? 3 : 4;
   }
@@ -119,16 +118,14 @@
   }
 
   /**
-   * Ein Bild im Querformat oder zwei im Hochformat. Das erste Bild entscheidet; ein zweites kommt
-   * nur dazu, wenn beide nicht breiter als hoch sind.
+   * Ein Bild im Querformat oder bis zu max im Hochformat. Das erste Bild entscheidet; weitere kommen
+   * nur dazu, wenn auch sie nicht breiter als hoch sind.
    */
-  function chooseImages(images) {
-    const [first, ...rest] = images;
+  function chooseImages(images, max) {
+    const [first] = images;
     if (!first) return [];
     const upright = (image) => image.height >= image.width;
-    if (!upright(first)) return [first];
-    const second = rest.find(upright);
-    return second ? [first, second] : [first];
+    return upright(first) ? images.filter(upright).slice(0, max) : [first];
   }
 
   /**
@@ -192,7 +189,7 @@
               `TESTDRUCK ${size}: ${width} × ${height} mm`,
           };
           labels.push({ box, side, width, height });
-          data.set(box.id, { path, images: [placeholder(30, 40), placeholder(30, 40)] });
+          data.set(box.id, { path, images: Array(PROFILES[size].images).fill(placeholder(30, 40)) });
           continue;
         }
         const box = {
@@ -913,31 +910,32 @@
 
   /**
    * Bilder fürs Einzelformat. Eine eigene Auswahl wird vollständig gedruckt; ohne Auswahl gelten die
-   * Fotos am Lagerplatz, sonst die ersten Gegenstände, als ein Querformat oder zwei Hochformate.
+   * Fotos am Lagerplatz, sonst die ersten Gegenstände, bei M als ein Querformat oder bis zu drei Hochformate.
    */
   async function singleSelection(repository, box, picks) {
     const [entity, items] = await Promise.all([repository.entity(box.id), repository.items(box.id)]);
     const candidates = singleCandidates(box.id, photosOf(entity), items);
+    const { column, images: max } = PROFILES[box.size];
     const load = async (candidate) => {
       const photo = { id: candidate.imageId || candidate.thumbnailId, thumbnailId: candidate.thumbnailId || null };
       return { candidate, ...(await measure(await repository.photo(candidate.entityId, photo))) };
     };
     let chosen = [];
     if (picks) {
-      chosen = await Promise.all(selectTiles(candidates, picks, SINGLE_IMAGES).map(load));
+      chosen = await Promise.all(selectTiles(candidates, picks, max).map(load));
     } else {
       const own = candidates.filter((candidate) => candidate.own);
       const pool = own.length ? own : candidates;
       // In der Bildspalte haben zwei Bilder jeder Ausrichtung Platz.
-      if (PROFILES[box.size].column) {
-        return { candidates, chosen: await Promise.all(pool.slice(0, SINGLE_IMAGES).map(load)) };
+      if (column) {
+        return { candidates, chosen: await Promise.all(pool.slice(0, max).map(load)) };
       }
       const loaded = [];
-      // Einige mehr ansehen, falls nach einem Hochformat erst später ein zweites folgt.
-      for (const candidate of pool.slice(0, 4)) {
+      // Einige mehr ansehen, falls nach einem Hochformat erst später weitere folgen.
+      for (const candidate of pool.slice(0, 2 * max)) {
         loaded.push(await load(candidate));
-        chosen = chooseImages(loaded);
-        if (chosen.length === SINGLE_IMAGES || chosen[0].width > chosen[0].height) break;
+        chosen = chooseImages(loaded, max);
+        if (chosen.length === max || chosen[0].width > chosen[0].height) break;
       }
     }
     return { candidates, chosen };
@@ -1703,7 +1701,7 @@
         if (side === 'single') {
           const items = await hint.repository.items(hint.id).catch(() => []);
           const candidates = singleCandidates(hint.id, photosOf(hint.entity), items);
-          if (selectTiles(candidates, picks, SINGLE_IMAGES).length) images = [EMPTY_IMAGE];
+          if (selectTiles(candidates, picks, PROFILES[box.size].images).length) images = [EMPTY_IMAGE];
         }
         data = { path: [], qr: EMPTY_IMAGE, images, tiles: [], more: 0 };
       }
