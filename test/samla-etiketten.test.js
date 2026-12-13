@@ -220,6 +220,9 @@ test('Hinweise: Leerzeile fehlt nur, wenn Zeilen zum Titel verschmelzen', () => 
   assert.equal(short('Winterkleider  \nSkisocken'), null);
   assert.equal(short('# Winter\nSkisocken'), null);
   assert.equal(short('Winterkleider\nSkisocken', 'S'), null);
+  const message = (text) => core.descriptionHints(text, 'M').messages[0];
+  assert.match(message('a\nb'), /bildet der ganze Text einen grossen Titel/);
+  assert.match(message('a\nb\n\nc'), /bilden die ersten 2 Zeilen zusammen einen grossen Titel/);
 });
 
 test('Hinweise: Abschneiden geht vor, nicht Druckbares wird gemeldet', () => {
@@ -235,9 +238,9 @@ test('Hinweise: Abschneiden geht vor, nicht Druckbares wird gemeldet', () => {
 
 test('Hinweise: ohne Warnung nur Information', () => {
   assert.deepEqual(core.descriptionHints('', 'M'), {
-    level: 'info', short: null, messages: ['Noch leer: Das Etikett hat keine Beschriftung.'],
+    level: 'info', short: null, messages: ['Da die Beschreibung leer ist, hat das Etikett keine Beschriftung.'],
   });
-  assert.deepEqual(core.descriptionHints('Winter', 'M', { size: 18 }).messages, ['Die Schrift wird auf 18 pt verkleinert.']);
+  assert.deepEqual(core.descriptionHints('Winter', 'M', { size: 18 }).messages, ['Da der Text lang ist, wird die Schrift auf 18 pt verkleinert.']);
 });
 
 test('Vorschau: ein Etikett ohne Blatt, Text maskiert', () => {

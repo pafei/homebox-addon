@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.6.1
+// @version      1.6.2
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und Artikel, mit Vorschau beim Bearbeiten einer Box.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.6.1';
-  const STAND = '13.12.2026 18:08';
+  const VERSION = '1.6.2';
+  const STAND = '13.12.2026 18:22';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -399,27 +399,41 @@
     if (measured.cut) {
       warnings.push(
         single
-          ? ['Text wird abgeschnitten', 'Die Beschriftung passt auch in kleinster Schrift nicht. Bitte kürzen.']
-          : [`Nur ${measured.lines} Zeilen werden gedruckt`, 'Der Rest der Beschreibung fehlt auf dem Etikett.'],
+          ? [
+              'Text wird abgeschnitten',
+              'Da der Text sehr lang ist, passt er auch in der kleinsten Schrift nicht und wird unten abgeschnitten. ' +
+                'Kürze die Beschreibung.',
+            ]
+          : [
+              `Nur ${measured.lines} Zeilen werden gedruckt`,
+              `Da der Text länger als ${measured.lines} Zeilen ist, fehlt der Rest auf dem Etikett. ` +
+                'Schreibe das Wichtigste an den Anfang.',
+            ],
       );
     }
     const blocks = markdownBlocks(text);
     const automaticTitle = blocks[0]?.type === 'p' && !blocks.some((block) => /^h/.test(block.type));
     // Zeilen ohne Leerzeile dazwischen (und ohne erzwungenen Umbruch) verschmelzen zum Titel.
     if (single && automaticTitle && blocks[0].lines.slice(0, -1).some((line) => !line.endsWith('\n'))) {
+      const what = blocks.length === 1 ? 'der ganze Text' : `die ersten ${blocks[0].lines.length} Zeilen zusammen`;
+      const verb = blocks.length === 1 ? 'bildet' : 'bilden';
       warnings.push([
         'Leerzeile nach dem Titel einfügen',
-        'Die ersten Zeilen werden zusammen zum grossen Titel. Nach dem Titel eine Leerzeile lassen.',
+        `Da aktuell nach der ersten Zeile keine Leerzeile folgt, ${verb} ${what} einen grossen Titel. ` +
+          'Trenne den Titel mit einer Leerzeile vom Rest oder markiere ihn mit #.',
       ]);
     }
     if (/<\/?[a-z][^>]*>|!\[[^\]]*\]\(|^\s*(```|~~~|\|)/im.test(text)) {
       warnings.push([
         'Teile werden nicht so gedruckt',
-        'HTML, Tabellen und Codeblöcke erscheinen als Text, Bilder im Text fehlen.',
+        'Da die Beschreibung HTML, eine Tabelle, einen Codeblock oder ein Bild enthält, sieht das Etikett anders ' +
+          'aus als Homebox: Bilder fehlen, der Rest erscheint als Text.',
       ]);
     }
-    if (!String(text).trim()) infos.push('Noch leer: Das Etikett hat keine Beschriftung.');
-    if (!measured.cut && measured.size) infos.push(`Die Schrift wird auf ${measured.size} pt verkleinert.`);
+    if (!String(text).trim()) infos.push('Da die Beschreibung leer ist, hat das Etikett keine Beschriftung.');
+    if (!measured.cut && measured.size) {
+      infos.push(`Da der Text lang ist, wird die Schrift auf ${measured.size} pt verkleinert.`);
+    }
     return {
       level: warnings.length ? 'warn' : 'info',
       short: warnings[0]?.[0] ?? null,
@@ -1558,7 +1572,8 @@
     button.warn { color: #b45309; font-weight: bold; }
     .panel { border: 1px solid #8886; border-radius: 6px; padding: 8px 12px; margin-top: 4px; }
     .panel p, .panel ul { margin: 0 0 8px; }
-    .panel ul { padding-left: 18px; font-weight: bold; }
+    .panel ul { padding-left: 18px; list-style: disc; }
+    h4 { margin: 0 0 4px; font-size: 13px; }
     .small { opacity: .7; font-size: 12px; }
     /* Zugeklappt nur unsichtbar: ohne Layout liesse sich nicht messen, ob der Text passt. */
     .preview { position: relative; overflow: hidden; background: white; border: 1px solid #ccd4dd; }
@@ -1609,14 +1624,16 @@
       }
       const toggle = el('button', { type: 'button' });
       const messages = el('ul');
+      // Überschriften trennen, was die aktuelle Eingabe betrifft, von der allgemeinen Anleitung.
+      const currentBox = el('div', {}, el('h4', { textContent: 'Zu deiner aktuellen Eingabe' }), messages);
       const help = el('p');
       const note = el('p', { className: 'small' });
       const frame = el('iframe', { title: 'Vorschau des Etiketts' });
       const preview = el('div', { className: 'preview' }, frame);
-      const box = el('div', { className: 'closed' }, toggle, el('div', { className: 'panel' }, messages, help, preview, note));
+      const box = el('div', { className: 'closed' }, toggle, el('div', { className: 'panel' }, currentBox, el('h4', { textContent: 'So wird gedruckt' }), help, preview, note));
       root.append(el('style', { textContent: HINT_CSS }), box);
       const hint = {
-        id, textarea, entity, host, toggle, messages, help, note, frame, preview,
+        id, textarea, entity, host, toggle, messages, current: currentBox, help, note, frame, preview,
         nameInput: nameInput?.value.trim() === entity.name.trim() ? nameInput : null,
         repository: createRepository(),
         open: false,
@@ -1676,7 +1693,7 @@
         hint.toggle.title = result.short ?? 'So wird die Beschreibung auf dem Etikett gedruckt';
         hint.toggle.setAttribute('aria-expanded', String(hint.open));
         hint.messages.replaceChildren(...result.messages.map((message) => el('li', { textContent: message })));
-        hint.messages.hidden = !result.messages.length;
+        hint.current.hidden = !result.messages.length;
       };
       hint.help.textContent =
         side === 'single'
