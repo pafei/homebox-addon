@@ -76,11 +76,11 @@ Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
 
 ### Beim Bearbeiten einer Box
 
-Unter dem Feld **Beschreibung** eines Lagerplatzes `Box_…` steht ein Symbol. Es öffnet eine kurze Anleitung
-und eine Vorschau des Etiketts, die dem Tippen folgt (auch noch nicht gespeicherten Text).
+Unter dem Feld **Beschreibung** eines Lagerplatzes `Box_…` steht die Schaltfläche **Vorschau ▾**. Sie öffnet
+eine kurze Anleitung und eine Vorschau des Etiketts, die dem Tippen folgt (auch noch nicht gespeicherten Text).
 
-- **ⓘ:** nichts zu beachten; aufgeklappt steht allenfalls, dass die Schrift verkleinert wird.
-- **⚠ mit Kurztext:** Text wird abgeschnitten, bei M verschmelzen die ersten Zeilen zum Titel (Leerzeile
+- **ⓘ, blau:** nichts zu beachten; aufgeklappt steht allenfalls, dass die Schrift verkleinert wird.
+- **⚠, gelb mit Kurztext:** Text wird abgeschnitten, bei M verschmelzen die ersten Zeilen zum Titel (Leerzeile
   fehlt), oder HTML, Tabellen, Codeblöcke oder Bilder stehen im Text.
 - Für XS, S, L und XL zeigt die Vorschau die erste Etikettenseite (kurz).
 

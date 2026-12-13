@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.6.2
+// @version      1.6.3
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und Artikel, mit Vorschau beim Bearbeiten einer Box.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.6.2';
-  const STAND = '13.12.2026 18:22';
+  const VERSION = '1.6.3';
+  const STAND = '13.12.2026 18:25';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -1566,10 +1566,13 @@
   const HINT_CSS = `
     :host { display: block; margin-top: 6px; font-size: 13px; }
     * { box-sizing: border-box; }
-    button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 2px 4px;
-             font: inherit; color: inherit; cursor: pointer; border-radius: 4px; }
+    /* Feste Farben mit eigenem Grund, damit die Schaltfläche auch im dunklen Design lesbar bleibt. */
+    button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid; border-radius: 6px;
+             padding: 5px 10px; font: inherit; text-align: left; cursor: pointer; }
+    button.info { color: #174e75; background: #eef4f9; border-color: #9bb8cf; }
+    button.warn { color: #92400e; background: #fef3c7; border-color: #d97706; font-weight: bold; }
+    button:hover { filter: brightness(.95); }
     button .icon { font-size: 16px; line-height: 1; }
-    button.warn { color: #b45309; font-weight: bold; }
     .panel { border: 1px solid #8886; border-radius: 6px; padding: 8px 12px; margin-top: 4px; }
     .panel p, .panel ul { margin: 0 0 8px; }
     .panel ul { padding-left: 18px; list-style: disc; }
@@ -1685,12 +1688,13 @@
       const show = (measured) => {
         const result = descriptionHints(text, box.size, measured);
         const icon = result.level === 'warn' ? '⚠' : 'ⓘ';
+        // Beschriftung und Pfeil zeigen, dass sich die Schaltfläche aufklappen lässt.
         hint.toggle.replaceChildren(
           el('span', { className: 'icon', textContent: icon }),
-          el('span', { textContent: result.short ?? (hint.open ? 'Etikett' : '') }),
+          el('span', { textContent: `${result.short ? `${result.short} · ` : ''}Vorschau ${hint.open ? '▴' : '▾'}` }),
         );
         hint.toggle.className = result.level;
-        hint.toggle.title = result.short ?? 'So wird die Beschreibung auf dem Etikett gedruckt';
+        hint.toggle.title = hint.open ? 'Vorschau schliessen' : 'So wird die Beschreibung auf dem Etikett gedruckt';
         hint.toggle.setAttribute('aria-expanded', String(hint.open));
         hint.messages.replaceChildren(...result.messages.map((message) => el('li', { textContent: message })));
         hint.current.hidden = !result.messages.length;
