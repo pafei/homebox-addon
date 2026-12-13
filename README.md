@@ -69,8 +69,10 @@ Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
   - Wie in Homebox beginnt ein neuer Absatz erst nach einer Leerzeile.
   - Listen, **fett** und *kursiv* funktionieren; Links erscheinen als Text, Bilder im Text fehlen.
   - Langer Text wird kleiner gesetzt; reicht das nicht, wird er abgeschnitten und der Dialog warnt.
-- **Bilder:** ein Querformat oder zwei Hochformate, ohne Bildunterschrift. Verwendet werden die Fotos am
-  Lagerplatz selbst, sonst Fotos der Gegenstände. Eine eigene Auswahl unter **Bilder wählen** geht beidem vor.
+- **Bilder:** ohne Bildunterschrift. Von selbst kommen die Fotos am Lagerplatz, sonst Fotos der Gegenstände:
+  ein Querformat oder zwei Hochformate.
+- Unter **Bilder wählen** stehen die Fotos am Lagerplatz und jene der Gegenstände, frei kombinierbar. Eine
+  eigene Auswahl (bis zu zwei) wird immer vollständig gedruckt.
 
 ### Artikel
 

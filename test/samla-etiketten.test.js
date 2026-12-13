@@ -83,6 +83,17 @@ test('Fotos eines Lagerplatzes: nur Fotos, Hauptfoto zuerst', () => {
   assert.deepEqual(core.photosOf({}), []);
 });
 
+test('Bildauswahl M: Lagerplatzfotos und Gegenstände lassen sich kombinieren', () => {
+  const photos = [{ id: 'p1', thumbnailId: null }, { id: 'p2', thumbnailId: 't2' }];
+  const items = [{ id: 'i1', name: 'Kabel', imageId: 'x' }, { id: 'i2', name: 'ohne Foto' }];
+  const candidates = core.singleCandidates('box', photos, items);
+  assert.deepEqual(
+    candidates.map((c) => [c.id, c.entityId, c.name]),
+    [['p1', 'box', 'Lagerplatz 1'], ['p2', 'box', 'Lagerplatz 2'], ['i1', 'i1', 'Kabel']],
+  );
+  assert.deepEqual(core.selectTiles(candidates, ['i1', 'p2'], 2).map((c) => c.id), ['i1', 'p2']);
+});
+
 test('Markdown: Überschriften, Absätze erst nach Leerzeile, Listen', () => {
   assert.equal(
     core.markdownHtml('# Winter\n\n### Skisocken\nund Mützen\n\n- **warm**\n- *alt*'),

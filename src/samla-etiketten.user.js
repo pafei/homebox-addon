@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.5.0
+// @version      1.5.1
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und für einzelne Artikel.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.5.0';
-  const STAND = '13.12.2026 17:29';
+  const VERSION = '1.5.1';
+  const STAND = '13.12.2026 17:59';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -128,6 +128,22 @@
     if (!upright(first)) return [first];
     const second = rest.find(upright);
     return second ? [first, second] : [first];
+  }
+
+  /**
+   * Wählbare Bilder fürs Einzelformat: zuerst die Fotos am Lagerplatz, dann die Gegenstände mit Foto.
+   * entityId ist der Eintrag, an dem das Foto hängt.
+   */
+  function singleCandidates(boxId, photos, items) {
+    const own = photos.map((photo, i) => ({
+      id: photo.id,
+      name: `Lagerplatz ${i + 1}`,
+      entityId: boxId,
+      imageId: photo.id,
+      thumbnailId: photo.thumbnailId,
+      own: true,
+    }));
+    return [...own, ...selectTiles(items, null, Infinity).map((item) => ({ ...item, entityId: item.id }))];
   }
 
   /** Ein Eintrag je zu druckendem Etikett, in der Reihenfolge der Boxnummern. */
@@ -652,6 +668,7 @@
     selectTiles,
     chooseImages,
     photosOf,
+    singleCandidates,
     markdownHtml,
     plainText,
     fitTexts,
@@ -765,7 +782,9 @@
         ),
       image: (item) => {
         const attachment = item.thumbnailId || item.imageId;
-        return cached(`image:${attachment}`, () => getDataUrl(`/entities/${item.id}/attachments/${attachment}`));
+        return cached(`image:${attachment}`, () =>
+          getDataUrl(`/entities/${item.entityId || item.id}/attachments/${attachment}`),
+        );
       },
       qr: (pagePath) =>
         cached(`qr:${pagePath}`, () =>
@@ -846,7 +865,6 @@
     .pictures { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
     .pictures button { padding: 3px; display: flex; flex-direction: column; font-size: 11px;
                        border-width: 2px; border-color: #ccd4dd; color: #17202a; overflow: hidden; }
-    .pictures .note { grid-column: 1 / -1; }
     .pictures button.selected { border-color: #174e75; background: #d8e8f4; }
     .pictures img { width: 100%; height: 64px; object-fit: contain; }
     .pictures span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
@@ -913,17 +931,17 @@
 
     async function renderPictures(box, container) {
       try {
-        const items = await repository.items(box.id);
+        const single = PROFILES[box.size].single ? await singleSelection(box) : null;
+        const items = single ? [] : await repository.items(box.id);
         const entry = state.queue[box.id];
         if (!entry) return;
         const limit = tileLimit(box.size, state.dimensions);
-        // Einzelformat ohne eigene Auswahl: Fotos am Lagerplatz gehen vor.
-        const ownPhotos =
-          PROFILES[box.size].single && !entry.picks && photosOf(await repository.entity(box.id)).length > 0;
-        const selected = ownPhotos ? [] : selectTiles(items, entry.picks, limit).map((item) => item.id);
-        const candidates = items.filter((item) => item.imageId || item.thumbnailId);
+        const selected = single
+          ? single.chosen.map((image) => image.candidate.id)
+          : selectTiles(items, entry.picks, limit).map((item) => item.id);
+        const candidates = single ? single.candidates : items.filter((item) => item.imageId || item.thumbnailId);
         if (!candidates.length) {
-          container.replaceChildren(ownPhotos ? 'Fotos am Lagerplatz werden verwendet.' : 'Keine Fotos in dieser Box.');
+          container.replaceChildren(single ? 'Keine Fotos am Lagerplatz oder in der Box.' : 'Keine Fotos in dieser Box.');
           return;
         }
         const tiles = await Promise.all(
@@ -943,13 +961,7 @@
             return button;
           }),
         );
-        const note = ownPhotos
-          ? el('div', {
-              className: 'note',
-              textContent: 'Fotos am Lagerplatz werden verwendet. Hier wählen, um Gegenstände zu zeigen.',
-            })
-          : null;
-        container.replaceChildren(...(note ? [note] : []), ...tiles);
+        container.replaceChildren(...tiles);
       } catch (error) {
         showError(error);
       }
@@ -1024,26 +1036,32 @@
       sizeTable.replaceChildren(header, ...rows);
     }
 
-    /** Bilder fürs Einzelformat: eigene Auswahl, sonst Fotos am Lagerplatz, sonst erste Gegenstände. */
-    async function singleImages(box) {
+    /**
+     * Bilder fürs Einzelformat. Eine eigene Auswahl wird vollständig gedruckt; ohne Auswahl gelten die
+     * Fotos am Lagerplatz, sonst die ersten Gegenstände, als ein Querformat oder zwei Hochformate.
+     */
+    async function singleSelection(box) {
+      const [entity, items] = await Promise.all([repository.entity(box.id), repository.items(box.id)]);
+      const candidates = singleCandidates(box.id, photosOf(entity), items);
       const { picks } = state.queue[box.id];
-      const own = picks ? [] : photosOf(await repository.entity(box.id)).map((photo) => [box.id, photo]);
-      let sources = own;
-      if (!own.length) {
-        // Ohne Auswahl einige mehr ansehen, falls nach einem Hochformat erst später ein zweites folgt.
-        sources = selectTiles(await repository.items(box.id), picks, picks ? SINGLE_IMAGES : 4).map((item) => [
-          item.id,
-          { id: item.imageId || item.thumbnailId, thumbnailId: item.thumbnailId || null },
-        ]);
-      }
-      const loaded = [];
+      const load = async (candidate) => {
+        const photo = { id: candidate.imageId || candidate.thumbnailId, thumbnailId: candidate.thumbnailId || null };
+        return { candidate, ...(await measure(await repository.photo(candidate.entityId, photo))) };
+      };
       let chosen = [];
-      for (const [entityId, photo] of sources.slice(0, 4)) {
-        loaded.push(await measure(await repository.photo(entityId, photo)));
-        chosen = chooseImages(loaded);
-        if (chosen.length === SINGLE_IMAGES || chosen[0].width > chosen[0].height) break;
+      if (picks) {
+        chosen = await Promise.all(selectTiles(candidates, picks, SINGLE_IMAGES).map(load));
+      } else {
+        const own = candidates.filter((candidate) => candidate.own);
+        const loaded = [];
+        // Einige mehr ansehen, falls nach einem Hochformat erst später ein zweites folgt.
+        for (const candidate of (own.length ? own : candidates).slice(0, 4)) {
+          loaded.push(await load(candidate));
+          chosen = chooseImages(loaded);
+          if (chosen.length === SINGLE_IMAGES || chosen[0].width > chosen[0].height) break;
+        }
       }
-      return chosen.map((image) => image.src);
+      return { candidates, chosen };
     }
 
     async function labelData(box) {
@@ -1051,9 +1069,9 @@
         const [path, qr, images] = await Promise.all([
           repository.path(box.id),
           repository.qr(`/location/${box.id}`),
-          singleImages(box),
+          singleSelection(box),
         ]);
-        return { path, qr, images };
+        return { path, qr, images: images.chosen.map((image) => image.src) };
       }
       const [items, path, qr] = await Promise.all([
         repository.items(box.id),
