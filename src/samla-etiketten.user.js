@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.6.0
+// @version      1.6.1
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und Artikel, mit Vorschau beim Bearbeiten einer Box.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.6.0';
-  const STAND = '13.12.2026 18:01';
+  const VERSION = '1.6.1';
+  const STAND = '13.12.2026 18:08';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -630,6 +630,19 @@
     return `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${PRINT_CSS}${css}</style></head><body>${body}</body></html>`;
   }
 
+  /**
+   * Das Beschreibungsfeld auf der Bearbeiten-Seite: das erste beschriftete Textfeld (vor den Notizen).
+   * Homebox setzt die Kennung der Beschriftung auf ein div um das textarea, nicht auf das textarea selbst.
+   */
+  function findDescriptionField(doc) {
+    for (const label of doc.querySelectorAll('label[for]')) {
+      const target = doc.getElementById(label.htmlFor);
+      const textarea = target?.tagName === 'TEXTAREA' ? target : target?.querySelector('textarea');
+      if (textarea) return textarea;
+    }
+    return null;
+  }
+
   const itemCss = ({ css, page: [width, height] }) => `
     * { box-sizing: border-box; }
     body { margin: 0; font-family: Arial, sans-serif; color: #111; background: white; }
@@ -728,6 +741,7 @@
     plainText,
     fitTexts,
     descriptionHints,
+    findDescriptionField,
     previewHtml,
     sidesOf,
     expandLabels,
@@ -1564,17 +1578,12 @@
   function createEditHint() {
     let current = null; // { id, textarea, nameInput, entity, repository, host, ... }
     let loading = false;
+    let rejected = null; // nicht bei jedem Durchlauf erneut nachfragen
 
     const remove = () => {
       current?.host.remove();
       current = null;
     };
-
-    /** Das erste beschriftete Textfeld ist die Beschreibung (vor den Notizen). */
-    const findTextarea = () =>
-      [...document.querySelectorAll('textarea')].find(
-        (t) => t.id && document.querySelector(`label[for="${CSS.escape(t.id)}"]`),
-      );
 
     /** Der Name steht im letzten Textfeld vor der Beschreibung. */
     const findNameInput = (textarea) =>
@@ -1584,8 +1593,13 @@
 
     async function attach(id, textarea) {
       const entity = await getJson(`/entities/${id}`);
-      // Stimmt der Inhalt nicht, ist es nicht das Beschreibungsfeld.
-      if (textarea.value.trim() !== (entity.description || '').trim()) return;
+      // Stimmt der Inhalt nicht, ist es nicht das Beschreibungsfeld. Ein textarea liefert nur \n.
+      const stored = (entity.description || '').replace(/\r\n?/g, '\n');
+      if (textarea.value.trim() !== stored.trim()) {
+        rejected = textarea;
+        console.warn('[SAMLA-Etiketten] Beschreibungsfeld nicht erkannt, kein Hinweis.');
+        return;
+      }
       const nameInput = findNameInput(textarea);
       const host = el('div', { id: 'samla-hinweis' });
       const root = host.attachShadow({ mode: 'open' });
@@ -1699,8 +1713,8 @@
       const id = /^\/location\/([0-9a-f-]{36})\/edit\/?$/i.exec(location.pathname)?.[1];
       if (!id) return remove();
       if (loading) return;
-      const textarea = findTextarea();
-      if (!textarea) return;
+      const textarea = findDescriptionField(document);
+      if (!textarea || textarea === rejected) return;
       if (current?.id !== id || current.textarea !== textarea) {
         remove();
         loading = true;

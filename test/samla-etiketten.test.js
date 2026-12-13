@@ -247,6 +247,22 @@ test('Vorschau: ein Etikett ohne Blatt, Text maskiert', () => {
   assert.ok(!html.includes('class="page'));
 });
 
+test('Beschreibungsfeld: Kennung liegt bei Homebox auf einem div um das textarea', () => {
+  const description = { tagName: 'TEXTAREA' };
+  const notes = { tagName: 'TEXTAREA' };
+  const elements = {
+    name: { tagName: 'INPUT', querySelector: () => null },
+    d: { tagName: 'DIV', querySelector: () => description },
+    n: { tagName: 'DIV', querySelector: () => notes },
+  };
+  const doc = (ids) => ({
+    querySelectorAll: () => ids.map((htmlFor) => ({ htmlFor })),
+    getElementById: (id) => elements[id] ?? null,
+  });
+  assert.equal(core.findDescriptionField(doc(['weg', 'name', 'd', 'n'])), description);
+  assert.equal(core.findDescriptionField(doc(['name'])), null);
+});
+
 test('angezeigte Version entspricht @version im Skriptkopf', () => {
   const source = require('node:fs').readFileSync(require.resolve('../src/samla-etiketten.user.js'), 'utf8');
   assert.equal(/@version\s+(\S+)/.exec(source)[1], core.VERSION);
