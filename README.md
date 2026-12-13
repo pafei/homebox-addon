@@ -4,8 +4,7 @@
 
 Userscript für [Homebox](https://github.com/sysadminsmedia/homebox), das zwei Arten von Etiketten druckt:
 
-- **Boxen:** voller Boxname, Lagerpfad, Beschreibung, Fotos und QR-Code. Die Grössen M, L und XL haben ein
-  eigenes Layout mit grosser Boxnummer.
+- **Boxen:** grosse Boxnummer, Name, Lagerpfad, Beschreibung, Fotos und QR-Code.
 - **Artikel** (z. B. Kleider): grosses Foto, Name, Tags, Beschreibung und QR-Code auf einem halben A4-Blatt.
 
 ### Auf dem Server einbinden (für alle Benutzer)
@@ -50,31 +49,35 @@ Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
 
 - Boxen sind Lagerplätze mit dem Namen `Box_<Nr>_<Grösse>`, Grösse `XS`, `S`, `M`, `L` oder `XL`.
 - Boxen im Dialog ankreuzen oder auf der Seite einer Box **+ Druckliste** wählen.
-- Je Box ist bei XS und S ein Etikett für die kurze und eines für die lange Seite voreingestellt, bei M, L
-  und XL zwei gleiche.
-- Auf die Etiketten XS und S kommen die ersten Fotos (nach Name sortiert), 3 oder, wenn die Etiketten höher
-  als 80 mm eingestellt sind, 4. Mit **Bilder wählen** lassen sie sich austauschen.
+- Je Box sind zwei gleiche Etiketten voreingestellt, bei S eines für die kurze und eines für die lange Seite.
 - Taschen (Lagerplätze in der Box) und deren Inhalt erscheinen nicht.
 - Druckliste, Bildauswahl und Masse bleiben im `localStorage` dieses Browsers gespeichert.
-- **Testdruck** druckt von jeder Grösse ein kurzes und ein langes Etikett mit Platzhaltern, Massangabe und
-  50-mm-Kontrolllinie (5 Seiten mit den Standardmassen), zum Anprobieren an den Boxen. Passt ein Mass
-  nicht, unter **Masse und Optionen** ändern; die Vorschau folgt sofort.
+- **Testdruck** druckt von jedem Format ein Etikett mit Platzhaltern, Massangabe und 50-mm-Kontrolllinie
+  (5 Seiten mit den Standardmassen), zum Anprobieren an den Boxen. Passt ein Mass nicht, unter
+  **Masse und Optionen** ändern; die Vorschau folgt sofort.
 
-### Etiketten M, L und XL
+### Die Etiketten
 
-Für alle Seiten der Box gleich: M 180 × 210 mm, L 297 × 210 mm (ganzes Blatt), XL 270 × 210 mm.
+| Box | Etikett (B × H) | Aufbau |
+|---|---|---|
+| XS | 148 × 85 mm | Nummer links, daneben Beschriftung, darunter ein Bild |
+| S | 180 × 85 mm (kurz), 240 × 85 mm (lang) | wie XS; lang mit dem Bild rechts |
+| M | 180 × 210 mm | Kopf, Beschriftung, Bilder |
+| L | 297 × 210 mm (ganzes Blatt) | Kopf, darunter Beschriftung und Bildspalte |
+| XL | 270 × 210 mm | wie L |
 
-- **Kopf:** die Boxnummer übergross, daneben Name, Lagerpfad und QR-Code.
+- **Nummer:** übergross, dazu Name, Lagerpfad und QR-Code.
 - **Beschriftung:** die Beschreibung der Box, mit Markdown.
   - `#`, `##`, `###` sind Titel verschiedener Stufen. Ohne jeden Titel wird der erste Absatz zum Titel.
   - Wie in Homebox beginnt ein neuer Absatz erst nach einer Leerzeile.
   - Listen, **fett** und *kursiv* funktionieren; Links erscheinen als Text, Bilder im Text fehlen.
   - Langer Text wird kleiner gesetzt; reicht das nicht, wird er abgeschnitten und der Dialog warnt.
 - **Bilder:** ohne Bildunterschrift. Von selbst kommen die Fotos am Lagerplatz, sonst Fotos der Gegenstände.
-  - M: unter der Beschriftung, ein Querformat oder bis zu drei Hochformate.
-  - L und XL: in einer Spalte rechts, bis zu zwei Bilder übereinander; ein einzelnes bekommt die ganze Spalte.
+  - XS und S: ein Bild, bevorzugt ein Querformat. Auf XS und S kurz entfällt es, wenn der Text den Platz braucht.
+  - M: ein Querformat oder bis zu drei Hochformate.
+  - L und XL: bis zu zwei Bilder übereinander; ein einzelnes bekommt die ganze Spalte.
 - Unter **Bilder wählen** stehen die Fotos am Lagerplatz und jene der Gegenstände, frei kombinierbar. Eine
-  eigene Auswahl (M bis zu drei, L und XL bis zu zwei) wird immer vollständig gedruckt.
+  eigene Auswahl wird vollständig gedruckt (XS und S ein Bild, M bis drei, L und XL bis zwei).
 
 ### Beim Bearbeiten einer Box
 
@@ -82,9 +85,9 @@ Unter dem Feld **Beschreibung** eines Lagerplatzes `Box_…` steht die Schaltfl�
 eine kurze Anleitung und eine Vorschau des Etiketts, die dem Tippen folgt (auch noch nicht gespeicherten Text).
 
 - **ⓘ, blau:** nichts zu beachten; aufgeklappt steht allenfalls, dass die Schrift verkleinert wird.
-- **⚠, gelb mit Kurztext:** Text wird abgeschnitten, bei M, L und XL verschmelzen die ersten Zeilen zum Titel (Leerzeile
+- **⚠, gelb mit Kurztext:** Text wird abgeschnitten, die ersten Zeilen verschmelzen zum Titel (Leerzeile
   fehlt), oder HTML, Tabellen, Codeblöcke oder Bilder stehen im Text.
-- Für XS und S zeigt die Vorschau die erste Etikettenseite (kurz).
+- Bei S zeigt die Vorschau das kurze Etikett.
 
 Das Skript liest die Eingabefelder nur. Baut Homebox die Seite einmal anders auf, fehlt einfach der Hinweis.
 
@@ -99,12 +102,12 @@ Das Skript liest die Eingabefelder nur. Baut Homebox die Seite einmal anders auf
 ### Boxen drucken
 
 A4 quer, Skalierung **100 %**, Ränder auf „Standard“, Kopf- und Fusszeilen aus. Geschnitten wird entlang
-der Schnittzeichen.
+der Schnittzeichen. Die Etiketten liegen am Blattrand:
 
+- **XS:** vier je Blatt, ein senkrechter und zwei waagrechte Schnitte.
+- **S:** lang oben, kurz unten, vier Schnitte.
+- **M und XL:** ein Etikett je Blatt, ein Schnitt.
 - **L:** ein Etikett füllt das Blatt, kein Schnitt.
-- **M und XL:** ein Etikett je Blatt, links, oben und unten am Blattrand. Ein Schnitt genügt.
-- **XS und S:** Schnittzeichen an jeder Ecke aussen und innen, damit nach dem ersten Schnitt noch Zeichen
-  für die übrigen Kanten bleiben.
 
 Die Masse sind Startwerte, keine vermessenen SAMLA-Wände. Unter **Masse und Optionen** lassen sie sich
 anpassen; dort gibt es auch eine 50-mm-Kontrolllinie, um die Skalierung zu prüfen.

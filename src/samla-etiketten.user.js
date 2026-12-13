@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.8.0
+// @version      1.9.0
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und Artikel, mit Vorschau beim Bearbeiten einer Box.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,34 +13,35 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.8.0';
-  const STAND = '13.12.2026 18:58';
+  const VERSION = '1.9.0';
+  const STAND = '13.12.2026 19:12';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
   // ---------------------------------------------------------------------------
 
+  /*
+   * Je Grösse ein Format für alle Seiten (single) oder eines für die kurze und eines für die lange.
+   * layout: low    Nummer links, Beschriftung daneben (side: Breite der Nummernspalte)
+   *         tall   Kopf, Beschriftung, Bilder untereinander
+   *         column Kopf, darunter Beschriftung und rechts eine Bildspalte (column: deren Breite)
+   */
   const PROFILES = {
-    XS: { litres: 5, short: [120, 75], long: [180, 75] },
-    S: { litres: 11, short: [180, 80], long: [240, 80] },
-    M: { litres: 22, single: [180, 210], images: 3 }, // ein Format für alle Seiten, siehe singleLabelHtml
-    // column: Breite der Bildspalte; so bleiben über 40 % der Fläche für die Beschriftung.
-    L: { litres: 45, single: [297, 210], column: 100, images: 2 }, // ganzes Blatt, kein Schnitt
-    XL: { litres: 65, single: [270, 210], column: 90, images: 2 },
+    XS: { litres: 5, layout: 'low', single: [148, 85], side: 56, images: 1 }, // vier je Blatt
+    S: { litres: 11, layout: 'low', short: [180, 85], long: [240, 85], side: 76, images: 1 },
+    M: { litres: 22, layout: 'tall', single: [180, 210], images: 3 },
+    // Die Bildspalten lassen über 40 % der Fläche für die Beschriftung.
+    L: { litres: 45, layout: 'column', single: [297, 210], column: 100, images: 2 }, // ganzes Blatt, kein Schnitt
+    XL: { litres: 65, layout: 'column', single: [270, 210], column: 90, images: 2 },
   };
 
-  // Alle Längen in mm. A4 quer mit 10 mm Seitenrand.
-  const PAGE = { width: 277, height: 190 };
-  const MARK = { length: 2.5, offset: 0.8 };
-  const BLEED = MARK.length + MARK.offset; // Platz für die Schnittzeichen um das Etikett
-  const GAP = 2;
-  const RULER_HEIGHT = 10;
-  const LIMITS = { minWidth: 80, maxWidth: 270, minHeight: 55, maxHeight: 170 };
-  const MAX_COPIES = 4;
+  // Schriftgrösse der Beschriftung in pt: normal und kleinstmöglich.
+  const TEXT_SIZES = { low: [16, 10], tall: [24, 14], column: [28, 14] };
 
-  // Einzelformat: A4 quer ohne Seitenrand, oben links angelegt, damit nur ein Schnitt nötig ist.
+  // Alle Längen in mm. A4 quer ohne Seitenrand: die Etiketten liegen am Blattrand, das spart Schnitte.
   const SHEET = { width: 297, height: 210 };
-  const SINGLE_LIMITS = { minWidth: 160, maxWidth: 297, minHeight: 180, maxHeight: 210 };
+  const LIMITS = { minWidth: 100, maxWidth: 297, minHeight: 60, maxHeight: 210 };
+  const MAX_COPIES = 4;
   const SINGLE_COPIES = 2;
 
   // Artikel: zwei A5-Hälften je A4-Blatt, ohne Seitenrand, damit der Schnitt genau in der Mitte liegt.
@@ -85,22 +86,10 @@
   function dimensions(size, side, overrides) {
     const [width, height] = PROFILES[size][side];
     const custom = overrides?.[size]?.[side] || [];
-    const limits = side === 'single' ? SINGLE_LIMITS : LIMITS;
     return [
-      clamp(custom[0], limits.minWidth, limits.maxWidth, width),
-      clamp(custom[1], limits.minHeight, limits.maxHeight, height),
+      clamp(custom[0], LIMITS.minWidth, LIMITS.maxWidth, width),
+      clamp(custom[1], LIMITS.minHeight, LIMITS.maxHeight, height),
     ];
-  }
-
-  function isCompact(height) {
-    return height <= 80;
-  }
-
-  /** Anzahl Bildkacheln; richtet sich nach dem niedrigeren der beiden Etiketten. */
-  function tileLimit(size, overrides) {
-    if (PROFILES[size].single) return PROFILES[size].images;
-    const height = Math.min(dimensions(size, 'short', overrides)[1], dimensions(size, 'long', overrides)[1]);
-    return isCompact(height) ? 3 : 4;
   }
 
   /**
@@ -118,14 +107,17 @@
   }
 
   /**
-   * Ein Bild im Querformat oder bis zu max im Hochformat. Das erste Bild entscheidet; weitere kommen
-   * nur dazu, wenn auch sie nicht breiter als hoch sind.
+   * Die Bilder ohne eigene Auswahl, aus den Kandidaten in ihrer Reihenfolge.
+   * low: eines, lieber im Querformat. tall: ein Querformat oder bis zu max im Hochformat, das erste
+   * Bild entscheidet. column: die ersten bis zu max.
    */
-  function chooseImages(images, max) {
+  function chooseImages(images, layout, max) {
     const [first] = images;
     if (!first) return [];
-    const upright = (image) => image.height >= image.width;
-    return upright(first) ? images.filter(upright).slice(0, max) : [first];
+    const wide = (image) => image.width > image.height;
+    if (layout === 'low') return [images.find(wide) ?? first];
+    if (layout === 'column') return images.slice(0, max);
+    return wide(first) ? [first] : images.filter((image) => !wide(image)).slice(0, max);
   }
 
   /**
@@ -164,7 +156,7 @@
    * Boxen. Die Texte sind absichtlich lang, damit sich zeigt, ob echte Inhalte noch Platz haben.
    */
   function testLabels(overrides) {
-    const sides = { short: 'kurz', long: 'lang' };
+    const sides = { single: '', short: ' kurz', long: ' lang' };
     const placeholder = (width, height) =>
       'data:image/svg+xml,' +
       encodeURIComponent(
@@ -172,66 +164,45 @@
           `<path d="M1 1H${width - 1}V${height - 1}H1ZM1 1L${width - 1} ${height - 1}M${width - 1} 1L1 ${height - 1}" ` +
           'fill="none" stroke="#8aa0b0"/></svg>',
       );
-    const image = placeholder(40, 30);
     const path = ['Liegenschaft Musterweg', 'Keller', 'Regal B, Tablar 3'];
     const labels = [];
     const data = new Map();
-    for (const size of Object.keys(PROFILES)) {
+    for (const [size, { layout, images }] of Object.entries(PROFILES)) {
+      const image = layout === 'low' ? placeholder(40, 30) : placeholder(30, 40);
       for (const side of sidesOf(size)) {
         const [width, height] = dimensions(size, side, overrides);
-        if (side === 'single') {
-          const box = {
-            id: `test-${size}`,
-            name: `Box_888_${size}`,
-            size,
-            description:
-              '# Winterkleider\n\n## Skisocken, Handschuhe und Mützen\n\n' +
-              `TESTDRUCK ${size}: ${width} × ${height} mm`,
-          };
-          labels.push({ box, side, width, height });
-          data.set(box.id, { path, images: Array(PROFILES[size].images).fill(placeholder(30, 40)) });
-          continue;
-        }
         const box = {
           id: `test-${size}-${side}`,
-          name: `Box_88_${size}`,
+          name: `Box_888_${size}`,
           size,
           description:
-            `TESTDRUCK ${size} ${sides[side]}: ${width} × ${height} mm\n` +
-            'Platzhalter für die Beschreibung: Winterkleider, Skisocken, Handschuhe und Mützen',
+            '# Winterkleider\n\nSkisocken, Handschuhe und Mützen\n\n' +
+            `TESTDRUCK ${size}${sides[side]}: ${width} × ${height} mm`,
         };
         labels.push({ box, side, width, height });
-        data.set(box.id, {
-          path,
-          tiles: Array.from({ length: tileLimit(size, overrides) }, (_, i) => ({
-            name: `Gegenstand ${i + 1} mit langem Namen`,
-            image,
-          })),
-          more: 12,
-        });
+        data.set(box.id, { path, images: Array(images).fill(image) });
       }
     }
     return { labels, data };
   }
 
-  /** Stapelt Etiketten untereinander: jedes kommt auf die erste Seite mit genug Platz. */
-  function paginate(labels, withRuler) {
-    const available = PAGE.height - (withRuler ? RULER_HEIGHT : 0);
+  /**
+   * Verteilt die Etiketten auf Blätter und gibt jedem seine Lage (x, y). Hohe bekommen ein eigenes
+   * Blatt. Niedrige füllen eine Zeile am oberen und eine am unteren Blattrand, je von links.
+   */
+  function paginate(labels) {
     const pages = [];
     for (const label of labels) {
-      if (label.side === 'single') {
-        pages.push({ used: Infinity, labels: [label] });
+      if (label.height > SHEET.height / 2) {
+        pages.push({ rows: [], labels: [{ ...label, x: 0, y: 0 }] });
         continue;
       }
-      const needed = label.height + 2 * BLEED;
-      let page = pages.find((p) => p.used + GAP + needed <= available);
-      if (page) {
-        page.used += GAP + needed;
-      } else {
-        page = { used: needed, labels: [] };
-        pages.push(page);
-      }
-      page.labels.push(label);
+      const fits = (used) => used + label.width <= SHEET.width;
+      let page = pages.find((p) => p.rows.some(fits));
+      if (!page) pages.push((page = { rows: [0, 0], labels: [] }));
+      const row = page.rows.findIndex(fits);
+      page.labels.push({ ...label, x: page.rows[row], y: row ? SHEET.height - label.height : 0 });
+      page.rows[row] += label.width;
     }
     return pages.map((page) => page.labels);
   }
@@ -382,37 +353,25 @@
   // Hinweise zur Beschreibung beim Bearbeiten einer Box
   // ---------------------------------------------------------------------------
 
-  /** Zeilen, die ein Etikett ohne Einzelformat von der Beschreibung zeigt. */
-  const descriptionLines = (height) => (isCompact(height) ? 2 : 3);
-
   /**
    * Was beim Druck dieser Beschreibung zu beachten ist. measured stammt aus der Vorschau:
-   * { cut: passt nicht, size: verkleinerte Schrift in pt, lines: gedruckte Zeilen }.
+   * { cut: passt nicht, size: verkleinerte Schrift in pt, noImage: kein Platz für das Bild }.
    * short ist der Minitext der ersten Warnung, ohne Warnung null.
    */
-  function descriptionHints(text, size, measured = {}) {
-    const single = Boolean(PROFILES[size].single);
+  function descriptionHints(text, measured = {}) {
     const warnings = [];
     const infos = [];
     if (measured.cut) {
-      warnings.push(
-        single
-          ? [
-              'Text wird abgeschnitten',
-              'Da der Text sehr lang ist, passt er auch in der kleinsten Schrift nicht und wird unten abgeschnitten. ' +
-                'Kürze die Beschreibung.',
-            ]
-          : [
-              `Nur ${measured.lines} Zeilen werden gedruckt`,
-              `Da der Text länger als ${measured.lines} Zeilen ist, fehlt der Rest auf dem Etikett. ` +
-                'Schreibe das Wichtigste an den Anfang.',
-            ],
-      );
+      warnings.push([
+        'Text wird abgeschnitten',
+        'Da der Text sehr lang ist, passt er auch in der kleinsten Schrift nicht und wird unten abgeschnitten. ' +
+          'Kürze die Beschreibung.',
+      ]);
     }
     const blocks = markdownBlocks(text);
     const automaticTitle = blocks[0]?.type === 'p' && !blocks.some((block) => /^h/.test(block.type));
     // Zeilen ohne Leerzeile dazwischen (und ohne erzwungenen Umbruch) verschmelzen zum Titel.
-    if (single && automaticTitle && blocks[0].lines.slice(0, -1).some((line) => !line.endsWith('\n'))) {
+    if (automaticTitle && blocks[0].lines.slice(0, -1).some((line) => !line.endsWith('\n'))) {
       const what = blocks.length === 1 ? 'der ganze Text' : `die ersten ${blocks[0].lines.length} Zeilen zusammen`;
       const verb = blocks.length === 1 ? 'bildet' : 'bilden';
       warnings.push([
@@ -432,6 +391,7 @@
     if (!measured.cut && measured.size) {
       infos.push(`Da der Text lang ist, wird die Schrift auf ${measured.size} pt verkleinert.`);
     }
+    if (measured.noImage) infos.push('Da der Text den Platz braucht, wird auf diesem Etikett kein Bild gedruckt.');
     return {
       level: warnings.length ? 'warn' : 'info',
       short: warnings[0]?.[0] ?? null,
@@ -440,60 +400,24 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Druckdokument (Design B, Bildkatalog)
+  // Druckdokument
   // ---------------------------------------------------------------------------
 
   const PRINT_CSS = `
     * { box-sizing: border-box; }
     body { margin: 0; font-family: Arial, sans-serif; color: #111; background: white; }
-    /* Der Seitenrand steckt in .page, weil das Einzelformat bis an den Blattrand reicht. */
-    .page { width: ${SHEET.width}mm; padding: 10mm 10mm 0; position: relative; overflow: hidden; display: flex;
-            flex-direction: column; align-items: center; gap: ${GAP}mm; break-after: page; }
-    .page.solo { display: block; height: ${SHEET.height - 0.5}mm; padding: 0; }
+    /* Etwas niedriger als das Blatt, damit Rundung keine Leerseite erzeugt. */
+    .page { width: ${SHEET.width}mm; height: ${SHEET.height - 0.5}mm; position: relative; overflow: hidden;
+            break-after: page; }
     .page:last-child { break-after: auto; }
-    .label-wrap { position: relative; padding: ${BLEED}mm; flex-shrink: 0; }
-    .mark { position: absolute; background: #666; }
-    /* Innen bleiben die Striche auf dem Etikett, darum dezent. */
-    .mark.inner { background: #bbb; }
-    .mark.h { width: ${MARK.length}mm; height: .2mm; }
-    .mark.v { width: .2mm; height: ${MARK.length}mm; }
-    .label { padding: 4mm; display: flex; flex-direction: column; gap: 2mm; overflow: hidden; }
-    .head { display: flex; justify-content: space-between; gap: 4mm; flex-shrink: 0; min-height: 26mm; }
+    .label { position: absolute; overflow: hidden; }
+    .head { flex-shrink: 0; overflow: hidden; }
     .identity { min-width: 0; flex: 1; }
     .eyebrow { font-size: 8pt; letter-spacing: .7pt; font-weight: bold; color: #174e75; }
-    .name { font-weight: 800; font-size: 25pt; line-height: 1.05; margin-top: 1mm; overflow-wrap: anywhere; }
+    .name { font-weight: 800; line-height: 1.05; margin-top: 1mm; overflow-wrap: anywhere; }
     .path { font-size: 9pt; margin-top: 2mm; line-height: 1.15; overflow-wrap: anywhere; }
-    .qr { width: 26mm; height: 26mm; flex: 0 0 26mm; }
-    .description { font-weight: bold; font-size: 12pt; line-height: 1.15; color: #174e75; flex-shrink: 0;
-                   white-space: pre-line; overflow: hidden; display: -webkit-box;
-                   -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-    .film { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-            grid-template-rows: minmax(0, 1fr); gap: 2mm; }
-    .tile { min-height: 0; display: flex; flex-direction: column; border: .2mm solid #b5c5d1; overflow: hidden; }
-    .image { flex: 1; min-height: 0; position: relative; background: #f0f5f8; }
-    .image img { position: absolute; top: 1mm; left: 1mm; width: calc(100% - 2mm);
-                 height: calc(100% - 2mm); object-fit: contain; }
-    .caption { font-size: 8pt; padding: 1mm; line-height: 1.1; white-space: nowrap; overflow: hidden;
-               text-overflow: ellipsis; }
-    .foot { font-size: 7pt; color: #555; text-align: right; flex-shrink: 0; margin-top: auto; }
-    .compact .name { font-size: 22pt; }
-    .compact .path { font-size: 8pt; margin-top: 1mm; }
-    .compact .head { min-height: 0; }
-    .compact .qr { width: 22mm; height: 22mm; flex-basis: 22mm; }
-    .compact .description { font-size: 10pt; -webkit-line-clamp: 2; }
-    .compact .film { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .compact .caption { font-size: 7pt; }
-    .compact .foot { font-size: 6pt; }
-    .ruler-box { align-self: flex-start; margin-top: auto; font-size: 8pt; color: #555; }
-    .solo .ruler-box { position: absolute; right: 8mm; bottom: 10mm; width: 56mm; }
-    /* Einzelformat: Kopf 36 mm, Bilder 66 mm, dazwischen die Beschriftung (bei 210 mm Höhe 92 mm). */
-    .label.single { padding: 5mm; gap: 3mm; }
-    .single .head { height: 36mm; min-height: 36mm; align-items: center; overflow: hidden; }
-    .number { font-size: 130pt; font-weight: bold; line-height: 36mm; flex-shrink: 0; }
-    .single .name { font-size: 14pt; }
-    .single .qr { width: 30mm; height: 30mm; flex-basis: 30mm; }
-    .text { flex: 1; min-height: 0; overflow: hidden; border-top: .3mm solid #b5c5d1; padding-top: 2mm;
-            font-size: 24pt; line-height: 1.15; }
+    .number { font-weight: bold; flex-shrink: 0; }
+    .text { min-height: 0; overflow: hidden; line-height: 1.15; }
     .text.wrap { overflow-wrap: anywhere; }
     .text > * { margin: 0; }
     .text > * + * { margin-top: .35em; }
@@ -502,151 +426,167 @@
     .text h3 { font-size: 1.25em; }
     .text h4, .text h5, .text h6 { font-size: 1em; }
     .text ul, .text ol { padding-left: 1.2em; }
-    .photos { display: flex; gap: 4mm; flex-shrink: 0; }
-    .photos img { flex: 1; min-width: 0; height: 100%; object-fit: contain; }
+    .photos { display: flex; min-height: 0; }
+    .photos[hidden] { display: none; }
+    .photos img { min-width: 0; min-height: 0; object-fit: contain; }
+
+    /* M: Kopf 36 mm, Bilder 66 mm, dazwischen die Beschriftung (bei 210 mm Höhe 92 mm). */
+    .tall { padding: 5mm; display: flex; flex-direction: column; gap: 3mm; }
+    .tall .head, .column .head { display: flex; align-items: center; justify-content: space-between; gap: 4mm; }
+    .tall .head { height: 36mm; }
+    .tall .number { font-size: 130pt; line-height: 36mm; }
+    .tall .name { font-size: 14pt; }
+    .tall .qr { width: 30mm; height: 30mm; flex: 0 0 30mm; }
+    .tall .text { flex: 1; }
+    .tall .text, .column .text { border-top: .3mm solid #b5c5d1; padding-top: 2mm; }
+    .tall .photos { gap: 4mm; flex-shrink: 0; }
+    .tall .photos img { flex: 1; height: 100%; }
+
     /* L und XL: Kopf über die ganze Breite, darunter Beschriftung links und Bildspalte rechts. */
-    .label.wide { display: grid; padding: 8mm; gap: 3mm 5mm; grid-template-columns: minmax(0, 1fr) var(--column);
-                  grid-template-rows: 44mm minmax(0, 1fr); }
-    .wide .head { grid-column: 1 / -1; height: 44mm; min-height: 44mm; }
+    .column { padding: 8mm; display: grid; gap: 3mm 5mm; grid-template-columns: minmax(0, 1fr) var(--column);
+              grid-template-rows: 44mm minmax(0, 1fr); }
+    .column .head { grid-column: 1 / -1; }
     /* Höchstens 160pt: grössere Ziffern ragen oben aus dem 44 mm hohen Kopf und werden abgeschnitten. */
-    .wide .number { font-size: 160pt; line-height: 44mm; }
-    .wide .eyebrow { font-size: 9pt; }
-    .wide .name { font-size: 16pt; }
-    .wide .path { font-size: 11pt; }
-    .wide .qr { width: 36mm; height: 36mm; flex-basis: 36mm; }
-    .wide .text { font-size: 28pt; }
-    .wide .text.full { grid-column: 1 / -1; }
-    .wide .photos { flex-direction: column; min-height: 0; gap: 3mm; }
-    .wide .photos img { flex: 1 1 0; width: 100%; height: 0; min-height: 0; }
+    .column .number { font-size: 160pt; line-height: 44mm; }
+    .column .eyebrow { font-size: 9pt; }
+    .column .name { font-size: 16pt; }
+    .column .path { font-size: 11pt; }
+    .column .qr { width: 36mm; height: 36mm; flex: 0 0 36mm; }
+    .column .text.full { grid-column: 1 / -1; }
+    .column .photos { flex-direction: column; gap: 3mm; }
+    .column .photos img { flex: 1 1 0; width: 100%; height: 0; }
+
+    /* XS und S: Nummer, QR-Code und Name links, daneben die Beschriftung. Drei Ziffern füllen die Spalte. */
+    .low { padding: 5mm; display: grid; gap: 4mm; grid-template-columns: var(--side) minmax(0, 1fr);
+           grid-template-rows: minmax(0, 1fr); }
+    .low .head { display: flex; flex-direction: column; justify-content: space-between; min-height: 0; }
+    .low .number { font-size: calc(var(--side) / 1.7); line-height: .82; }
+    .low .about { display: flex; align-items: flex-end; gap: 3mm; min-height: 0; }
+    .low .qr { width: 22mm; height: 22mm; flex: 0 0 22mm; }
+    .low .eyebrow { font-size: 6pt; letter-spacing: 0; }
+    .low .name { font-size: 10pt; }
+    .low .path { font-size: 7pt; margin-top: 1mm; }
+    .low .body { display: flex; flex-direction: column; gap: 2mm; min-width: 0; min-height: 0; }
+    /* Das Bild füllt, was die Beschriftung übrig lässt; bei breiten Etiketten steht es rechts. */
+    .low .photos { position: relative; flex: 1 1 0; }
+    .low .photos img { position: absolute; inset: 0; width: 100%; height: 100%; object-position: left bottom; }
+    .low.beside .body { flex-direction: row; gap: 4mm; }
+    .low.beside .text { flex: 1; min-width: 0; }
+    .low.beside .photos { flex: 0 0 60mm; }
+    .low.beside .photos img { object-position: center; }
+
     .cutmark { position: absolute; background: #666; }
     .cutmark.v { width: .2mm; height: 5mm; }
     .cutmark.h { width: 5mm; height: .2mm; }
+    .ruler-box { position: absolute; width: 56mm; font-size: 8pt; color: #555; }
     .ruler { width: 50mm; height: 2mm; border: .3mm solid #333; border-bottom: 0; margin-top: 1mm; }
     @page { size: A4 landscape; margin: 0; }
     @media screen {
       html { zoom: .6; background: #d9dee5; }
       body { background: transparent; padding: 12mm 0; }
-      /* Feste Höhe nur in der Vorschau: beim Drucken erzeugt sie in Firefox ein zweites Blatt. */
-      .page, .page.solo { height: ${SHEET.height}mm; background: white; margin: 0 auto 12mm; }
+      .page { height: ${SHEET.height}mm; background: white; margin: 0 auto 12mm; }
     }
     * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   `;
 
-  function marksHtml(width, height) {
-    const marks = [];
-    for (const x of [0, width]) {
-      for (const y of [0, height]) {
-        const outX = x === 0 ? 0 : BLEED + width + MARK.offset;
-        const outY = y === 0 ? 0 : BLEED + height + MARK.offset;
-        // Innen gespiegelt: diese Striche bleiben, wenn der Rand daneben schon abgeschnitten ist.
-        const inX = BLEED + (x === 0 ? MARK.offset : width - MARK.offset - MARK.length);
-        const inY = BLEED + (y === 0 ? MARK.offset : height - MARK.offset - MARK.length);
-        // Waagrecht und senkrecht je auf der Schnittkante.
-        for (const [left, tone] of [[outX, ''], [inX, ' inner']]) {
-          marks.push(`<i class="mark h${tone}" style="left:${left}mm;top:${BLEED + y - 0.1}mm"></i>`);
-        }
-        for (const [top, tone] of [[outY, ''], [inY, ' inner']]) {
-          marks.push(`<i class="mark v${tone}" style="left:${BLEED + x - 0.1}mm;top:${top}mm"></i>`);
-        }
-      }
-    }
-    return marks.join('');
-  }
-
   /**
-   * label: { box, width, height }, data: { path: string[], qr: url,
-   * tiles: [{ name, image: url }], more: number }
+   * Grosse Boxnummer, Beschriftung aus der Beschreibung und Bilder.
+   * label: { box, width, height, x, y }, data: { path: string[], qr: url, images: url[] }
    */
   function labelHtml(label, data) {
-    const { box, width, height } = label;
-    const description = plainText(box.description);
-    const tiles = data.tiles
-      .slice(0, isCompact(height) ? 3 : 4)
-      .map(
-        (tile) =>
-          `<div class="tile"><div class="image"><img src="${escapeHtml(tile.image)}" alt=""></div>` +
-          `<div class="caption">${escapeHtml(tile.name)}</div></div>`,
-      )
-      .join('');
-    return `<div class="label-wrap">${marksHtml(width, height)}
-      <article class="label${isCompact(height) ? ' compact' : ''}" style="width:${width}mm;height:${height}mm">
-        <div class="head">
-          <div class="identity">
-            <div class="eyebrow">BOX · ${box.size} · ${PROFILES[box.size].litres} L</div>
-            <div class="name">${escapeHtml(box.name)}</div>
-            <div class="path">${data.path.map(escapeHtml).join(' → ')}</div>
-          </div>
-          <img class="qr" src="${escapeHtml(data.qr)}" alt="QR-Code">
-        </div>
-        ${description ? `<div class="description">${escapeHtml(description)}</div>` : ''}
-        ${tiles ? `<div class="film">${tiles}</div>` : ''}
-        ${data.more > 0 ? `<div class="foot">+ ${data.more} weitere</div>` : ''}
-      </article>
-    </div>`;
+    const { box, width, height, x = 0, y = 0 } = label;
+    const { litres, layout, side, column } = PROFILES[box.size];
+    const [size, smallest] = TEXT_SIZES[layout];
+    const photos = data.images.map((src) => `<img src="${escapeHtml(src)}" alt="">`).join('');
+    const number = `<div class="number">${escapeHtml(box.name.split('_')[1])}</div>`;
+    const identity = `<div class="identity">
+        <div class="eyebrow">BOX · ${box.size} · ${litres} L</div>
+        <div class="name">${escapeHtml(box.name)}</div>
+        <div class="path">${data.path.map(escapeHtml).join(' → ')}</div>
+      </div>`;
+    const qr = `<img class="qr" src="${escapeHtml(data.qr)}" alt="QR-Code">`;
+    const text =
+      `<div class="text${layout === 'column' && !photos ? ' full' : ''}" data-min="${smallest}" ` +
+      `style="font-size:${size}pt">${markdownHtml(box.description)}</div>`;
+    // Der Bildstreifen von M ist bei 210 mm Höhe 66 mm hoch.
+    const stripe = layout === 'tall' ? ` style="height:${Math.round((height * 660) / 210) / 10}mm"` : '';
+    const images = photos ? `<div class="photos"${stripe}>${photos}</div>` : '';
+    const content =
+      layout === 'low'
+        ? `<div class="head">${number}<div class="about">${qr}${identity}</div></div>
+           <div class="body">${text}${images}</div>`
+        : `<div class="head">${number}${identity}${qr}</div>${text}${images}`;
+    const variant = layout === 'low' ? (width >= 210 ? ' beside' : ' stacked') : '';
+    const custom = layout === 'low' ? `;--side:${side}mm` : column ? `;--column:${column}mm` : '';
+    return `<article class="label ${layout}${variant}" data-box="${escapeHtml(box.name)}"
+      style="left:${x}mm;top:${y}mm;width:${width}mm;height:${height}mm${custom}">${content}</article>`;
   }
 
-  /** Schnittzeichen dort, wo geschnitten wird; der Blattrand ist schon der Etikettenrand. */
-  function singleMarksHtml(width, height) {
-    const mark = (direction, left, top) => `<i class="cutmark ${direction}" style="left:${left}mm;top:${top}mm"></i>`;
-    const marks = [];
-    if (width < SHEET.width) marks.push(mark('v', width - 0.1, 4), mark('v', width - 0.1, SHEET.height - 9));
-    if (height < SHEET.height) marks.push(mark('h', 4, height - 0.1), mark('h', width - 9, height - 0.1));
-    return marks.join('');
+  /** Schnittzeichen an den Kanten, die nicht schon der Blattrand sind. */
+  function cutMarksHtml(labels) {
+    const marks = new Set();
+    const mark = (direction, left, top) =>
+      marks.add(`<i class="cutmark ${direction}" style="left:${left}mm;top:${top}mm"></i>`);
+    const inside = (position, length) => position > 1.5 && position < length - 1.5;
+    for (const { x, y, width, height } of labels) {
+      const right = x + width;
+      if (inside(right, SHEET.width)) {
+        // Am Blattrand 4 mm eingerückt, weil Drucker nicht bis an die Kante drucken.
+        mark('v', right - 0.1, y === 0 ? 4 : y);
+        mark('v', right - 0.1, y + height === SHEET.height ? SHEET.height - 9 : y + height - 5);
+      }
+      const edge = y === 0 ? height : y;
+      if (inside(edge, SHEET.height)) {
+        mark('h', 4, edge - 0.1);
+        mark('h', SHEET.width - 9, edge - 0.1);
+      }
+    }
+    return [...marks].join('');
+  }
+
+  /** Kontrolllinie in eine freie Fläche: zwischen den Zeilen oder rechts unten, sonst gar nicht. */
+  function rulerHtml(labels) {
+    const upper = Math.max(...labels.filter((l) => l.y === 0).map((l) => l.height));
+    const lower = Math.min(SHEET.height, ...labels.filter((l) => l.y > 0).map((l) => l.y));
+    const right = Math.max(...labels.map((l) => l.x + l.width));
+    let position = null;
+    if (upper <= SHEET.height / 2 && lower - upper >= 14) position = [20, upper + 4];
+    else if (right <= SHEET.width - 62) position = [SHEET.width - 62, SHEET.height - 18];
+    if (!position) return '';
+    return (
+      `<div class="ruler-box" style="left:${position[0]}mm;top:${position[1]}mm">` +
+      'Kontrolllinie: genau 50 mm bei Druck mit 100 %.<div class="ruler"></div></div>'
+    );
   }
 
   /**
-   * Grosse Boxnummer, Beschriftung aus der Beschreibung und ein bis zwei Bilder.
-   * data: { path: string[], qr: url, images: url[] }
+   * Verkleinert die Beschriftung, bis sie Platz hat; liefert einen Warnhinweis, wenn das nicht reicht.
+   * Auf schmalen niedrigen Etiketten entfällt das Bild, wenn darunter zu wenig Platz bleibt.
    */
-  function singleLabelHtml(label, data) {
-    const { box, width, height } = label;
-    const number = box.name.split('_')[1];
-    const text = markdownHtml(box.description);
-    const { column } = PROFILES[box.size];
-    const photos = data.images.map((src) => `<img src="${escapeHtml(src)}" alt="">`).join('');
-    return `${singleMarksHtml(width, height)}
-      <article class="label single${column ? ' wide' : ''}" data-box="${escapeHtml(box.name)}"
-               style="width:${width}mm;height:${height}mm${column ? `;--column:${column}mm` : ''}">
-        <div class="head">
-          <div class="number">${escapeHtml(number)}</div>
-          <div class="identity">
-            <div class="eyebrow">BOX · ${box.size} · ${PROFILES[box.size].litres} L</div>
-            <div class="name">${escapeHtml(box.name)}</div>
-            <div class="path">${data.path.map(escapeHtml).join(' → ')}</div>
-          </div>
-          <img class="qr" src="${escapeHtml(data.qr)}" alt="QR-Code">
-        </div>
-        <div class="text${photos ? '' : ' full'}">${text}</div>
-        ${photos ? `<div class="photos"${column ? '' : ` style="height:${Math.round((height * 660) / 210) / 10}mm"`}>${photos}</div>` : ''}
-      </article>`;
-  }
-
-  /** Verkleinert die Beschriftung, bis sie Platz hat; liefert einen Warnhinweis, wenn das nicht reicht. */
   function fitTexts(doc) {
+    const smallestImage = (22 * 96) / 25.4; // 22 mm in Pixel
     const cut = new Set();
-    for (const text of doc.querySelectorAll('.label.single .text')) {
+    for (const text of doc.querySelectorAll('.label .text')) {
+      const label = text.closest('.label');
       const overflows = () => text.scrollHeight > text.clientHeight + 1 || text.scrollWidth > text.clientWidth + 1;
-      const base = text.closest('.label').classList.contains('wide') ? 28 : 24; // wie im Stylesheet
-      for (let size = base - 1; size >= 14 && overflows(); size--) text.style.fontSize = `${size}pt`;
+      for (let size = parseFloat(text.style.fontSize) - 1; size >= Number(text.dataset.min) && overflows(); size--) {
+        text.style.fontSize = `${size}pt`;
+        text.dataset.shrunk = size;
+      }
       // Erst wenn auch die kleinste Schrift nicht reicht, lange Wörter trennen.
       if (text.scrollWidth > text.clientWidth + 1) text.classList.add('wrap');
-      if (overflows()) cut.add(text.closest('.label').dataset.box);
+      if (overflows()) cut.add(label.dataset.box);
+      const photos = label.querySelector('.photos');
+      if (photos && label.classList.contains('stacked') && photos.clientHeight < smallestImage) photos.hidden = true;
     }
     return cut.size ? `Achtung: Beschriftung gekürzt bei ${[...cut].join(', ')}.` : '';
   }
 
   function documentHtml(pages, dataByBox, withRuler) {
-    const ruler = withRuler
-      ? '<div class="ruler-box">Kontrolllinie: genau 50 mm bei Druck mit 100 %.<div class="ruler"></div></div>'
-      : '';
     const body = pages
       .map((labels) => {
-        const solo = labels[0].side === 'single';
-        const render = solo ? singleLabelHtml : labelHtml;
-        const content = labels.map((l) => render(l, dataByBox.get(l.box.id))).join('');
-        // Neben einem sehr breiten Einzeletikett hat die Kontrolllinie keinen Platz.
-        const line = solo && labels[0].width > 230 ? '' : ruler;
-        return `<section class="page${solo ? ' solo' : ''}">${content}${line}</section>`;
+        const content = labels.map((l) => labelHtml(l, dataByBox.get(l.box.id))).join('');
+        return `<section class="page">${content}${cutMarksHtml(labels)}${withRuler ? rulerHtml(labels) : ''}</section>`;
       })
       .join('');
     return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Etiketten</title><style>${PRINT_CSS}</style></head><body>${body}</body></html>`;
@@ -654,10 +594,8 @@
 
   /** Ein einzelnes Etikett ohne Blatt und Schnittzeichen, in Originalgrösse. */
   function previewHtml(label, data) {
-    const body = label.side === 'single' ? singleLabelHtml(label, data) : labelHtml(label, data);
-    const css = `html { zoom: 1 !important; background: white !important; overflow: hidden; } body { padding: 0 !important; }
-      .label-wrap { padding: 0; } .mark, .cutmark { display: none; }`;
-    return `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${PRINT_CSS}${css}</style></head><body>${body}</body></html>`;
+    const css = 'html { zoom: 1 !important; background: white !important; overflow: hidden; } body { padding: 0 !important; }';
+    return `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${PRINT_CSS}${css}</style></head><body>${labelHtml(label, data)}</body></html>`;
   }
 
   /**
@@ -757,12 +695,10 @@
     paginateItems,
     itemDocumentHtml,
     PROFILES,
-    PAGE,
-    BLEED,
+    SHEET,
     parseBoxName,
     toBoxes,
     dimensions,
-    tileLimit,
     selectTiles,
     chooseImages,
     photosOf,
@@ -909,13 +845,13 @@
   }
 
   /**
-   * Bilder fürs Einzelformat. Eine eigene Auswahl wird vollständig gedruckt; ohne Auswahl gelten die
-   * Fotos am Lagerplatz, sonst die ersten Gegenstände, bei M als ein Querformat oder bis zu drei Hochformate.
+   * Die Bilder eines Etiketts. Eine eigene Auswahl wird vollständig gedruckt; ohne Auswahl gelten die
+   * Fotos am Lagerplatz, sonst die ersten Gegenstände mit Foto.
    */
-  async function singleSelection(repository, box, picks) {
+  async function photoSelection(repository, box, picks) {
     const [entity, items] = await Promise.all([repository.entity(box.id), repository.items(box.id)]);
     const candidates = singleCandidates(box.id, photosOf(entity), items);
-    const { column, images: max } = PROFILES[box.size];
+    const { layout, images: max } = PROFILES[box.size];
     const load = async (candidate) => {
       const photo = { id: candidate.imageId || candidate.thumbnailId, thumbnailId: candidate.thumbnailId || null };
       return { candidate, ...(await measure(await repository.photo(candidate.entityId, photo))) };
@@ -925,35 +861,26 @@
       chosen = await Promise.all(selectTiles(candidates, picks, max).map(load));
     } else {
       const own = candidates.filter((candidate) => candidate.own);
-      const pool = own.length ? own : candidates;
-      // In der Bildspalte haben zwei Bilder jeder Ausrichtung Platz.
-      if (column) {
-        return { candidates, chosen: await Promise.all(pool.slice(0, max).map(load)) };
-      }
       const loaded = [];
-      // Einige mehr ansehen, falls nach einem Hochformat erst später weitere folgen.
-      for (const candidate of pool.slice(0, 2 * max)) {
+      // Nur so viele laden, bis die Wahl feststeht.
+      for (const candidate of (own.length ? own : candidates).slice(0, 6)) {
         loaded.push(await load(candidate));
-        chosen = chooseImages(loaded, max);
-        if (chosen.length === max || chosen[0].width > chosen[0].height) break;
+        chosen = chooseImages(loaded, layout, max);
+        const wide = chosen[0].width > chosen[0].height;
+        if (layout === 'low' ? wide : chosen.length === max || (layout === 'tall' && wide)) break;
       }
     }
     return { candidates, chosen };
   }
 
-  /** Alles, was labelHtml bzw. singleLabelHtml zu einer Box brauchen. */
-  async function labelData(repository, box, picks, overrides) {
-    const [path, qr] = await Promise.all([repository.path(box.id), repository.qr(`/location/${box.id}`)]);
-    if (PROFILES[box.size].single) {
-      const { chosen } = await singleSelection(repository, box, picks);
-      return { path, qr, images: chosen.map((image) => image.src) };
-    }
-    const items = await repository.items(box.id);
-    const chosen = selectTiles(items, picks, tileLimit(box.size, overrides));
-    const tiles = await Promise.all(
-      chosen.map(async (item) => ({ name: item.name, image: await repository.image(item) })),
-    );
-    return { path, qr, tiles, more: items.length - tiles.length };
+  /** Alles, was labelHtml zu einer Box braucht. */
+  async function labelData(repository, box, picks) {
+    const [path, qr, { chosen }] = await Promise.all([
+      repository.path(box.id),
+      repository.qr(`/location/${box.id}`),
+      photoSelection(repository, box, picks),
+    ]);
+    return { path, qr, images: chosen.map((image) => image.src) };
   }
 
   // ---------------------------------------------------------------------------
@@ -1080,19 +1007,13 @@
 
     async function renderPictures(box, container) {
       try {
-        const single = PROFILES[box.size].single
-          ? await singleSelection(repository, box, state.queue[box.id]?.picks)
-          : null;
-        const items = single ? [] : await repository.items(box.id);
+        const { candidates, chosen } = await photoSelection(repository, box, state.queue[box.id]?.picks);
         const entry = state.queue[box.id];
         if (!entry) return;
-        const limit = tileLimit(box.size, state.dimensions);
-        const selected = single
-          ? single.chosen.map((image) => image.candidate.id)
-          : selectTiles(items, entry.picks, limit).map((item) => item.id);
-        const candidates = single ? single.candidates : items.filter((item) => item.imageId || item.thumbnailId);
+        const limit = PROFILES[box.size].images;
+        const selected = chosen.map((image) => image.candidate.id);
         if (!candidates.length) {
-          container.replaceChildren(single ? 'Keine Fotos am Lagerplatz oder in der Box.' : 'Keine Fotos in dieser Box.');
+          container.replaceChildren('Keine Fotos am Lagerplatz oder in der Box.');
           return;
         }
         const tiles = await Promise.all(
@@ -1105,6 +1026,7 @@
             );
             button.onclick = () => {
               if (selected.includes(item.id)) entry.picks = selected.filter((id) => id !== item.id);
+              else if (limit === 1) entry.picks = [item.id]; // direkt tauschen
               else if (selected.length < limit) entry.picks = [...selected, item.id];
               else return showStatus(`Höchstens ${limit} Bilder. Zuerst eines abwählen.`);
               changed(); // baut auch die offene Bildauswahl neu auf
@@ -1215,7 +1137,7 @@
       // Gleich lang wie die Adresse einer Box, damit sich die Lesbarkeit des QR-Codes prüfen lässt.
       const qr = await repository.qr('/location/00000000-0000-0000-0000-000000000000');
       for (const entry of data.values()) entry.qr = qr;
-      const pages = paginate(labels, true);
+      const pages = paginate(labels);
       return {
         html: documentHtml(pages, data, true),
         summary: `Testdruck: ${labels.length} Etiketten auf ${pages.length} Seiten. Druck: A4 quer, 100 %, ohne Kopf- und Fusszeilen.`,
@@ -1273,10 +1195,10 @@
         const data = new Map();
         // Nacheinander, damit eine lange Liste den Server nicht überrollt.
         for (const box of new Set(labels.map((label) => label.box))) {
-          data.set(box.id, await labelData(repository, box, state.queue[box.id].picks, state.dimensions));
+          data.set(box.id, await labelData(repository, box, state.queue[box.id].picks));
           if (isStale()) return null;
         }
-        const pages = paginate(labels, state.ruler);
+        const pages = paginate(labels);
         return {
           html: documentHtml(pages, data, state.ruler),
           summary: `${labels.length} Etikett(en) auf ${pages.length} Seite(n). Druck: A4 quer, 100 %, ohne Kopf- und Fusszeilen.`,
@@ -1690,25 +1612,22 @@
       let data;
       let failed = false;
       try {
-        if (hint.open) data = await labelData(hint.repository, box, picks, state.dimensions);
+        if (hint.open) data = await labelData(hint.repository, box, picks);
       } catch (error) {
         console.warn('[SAMLA-Etiketten]', error);
         failed = true;
       }
       // Zum Messen genügen Platzhalter; für die Texthöhe zählt nur, ob es Bilder gibt.
       if (!data) {
-        let images = [];
-        if (side === 'single') {
-          const items = await hint.repository.items(hint.id).catch(() => []);
-          const candidates = singleCandidates(hint.id, photosOf(hint.entity), items);
-          if (selectTiles(candidates, picks, PROFILES[box.size].images).length) images = [EMPTY_IMAGE];
-        }
-        data = { path: [], qr: EMPTY_IMAGE, images, tiles: [], more: 0 };
+        const items = await hint.repository.items(hint.id).catch(() => []);
+        const candidates = singleCandidates(hint.id, photosOf(hint.entity), items);
+        const any = selectTiles(candidates, picks, PROFILES[box.size].images).length > 0;
+        data = { path: [], qr: EMPTY_IMAGE, images: any ? [EMPTY_IMAGE] : [] };
       }
       if (run !== hint.run) return;
 
       const show = (measured) => {
-        const result = descriptionHints(text, box.size, measured);
+        const result = descriptionHints(text, measured);
         const icon = result.level === 'warn' ? '⚠' : 'ⓘ';
         // Beschriftung und Pfeil zeigen, dass sich die Schaltfläche aufklappen lässt.
         hint.toggle.replaceChildren(
@@ -1722,11 +1641,9 @@
         hint.current.hidden = !result.messages.length;
       };
       hint.help.textContent =
-        side === 'single'
-          ? 'Die Beschreibung ist die grosse Beschriftung auf dem Etikett. #, ## und ### sind Titel; ohne Titel ' +
-            'wird der erste Absatz zum Titel. Ein neuer Absatz beginnt nach einer Leerzeile. Listen, **fett** und ' +
-            '*kursiv* funktionieren.'
-          : `Auf dem Etikett ${box.size} stehen höchstens ${descriptionLines(height)} Zeilen als einfacher Text.`;
+        'Die Beschreibung ist die grosse Beschriftung auf dem Etikett. #, ## und ### sind Titel; ohne Titel ' +
+        'wird der erste Absatz zum Titel. Ein neuer Absatz beginnt nach einer Leerzeile. Listen, **fett** und ' +
+        '*kursiv* funktionieren.';
       hint.note.textContent =
         'Vorschau mit dem noch nicht gespeicherten Text.' + (failed ? ' Bilder liessen sich nicht laden.' : '');
 
@@ -1741,11 +1658,10 @@
         if (run !== hint.run) return;
         const doc = hint.frame.contentDocument;
         const cut = Boolean(fitTexts(doc));
-        const description = doc.querySelector('.description');
         show({
-          cut: cut || Boolean(description && description.scrollHeight > description.clientHeight + 1),
-          size: parseFloat(doc.querySelector('.text')?.style.fontSize) || null,
-          lines: descriptionLines(height),
+          cut,
+          size: Number(doc.querySelector('.text')?.dataset.shrunk) || null,
+          noImage: Boolean(doc.querySelector('.photos[hidden]')),
         });
       };
       show();

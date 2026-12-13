@@ -4,8 +4,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const core = require('../src/samla-etiketten.user.js');
 
-const label = (height) => ({ height });
-
 test('Boxnamen liefern Nummer und Grösse', () => {
   assert.deepEqual(core.parseBoxName('Box_27_M'), { nr: 27, size: 'M' });
   assert.deepEqual(core.parseBoxName(' box_3_xl '), { nr: 3, size: 'XL' });
@@ -27,14 +25,14 @@ test('Boxen werden gefiltert und numerisch sortiert', () => {
 });
 
 test('angepasste Masse werden begrenzt, leere Werte ignoriert', () => {
-  assert.deepEqual(core.dimensions('S', 'short'), [180, 80]);
-  assert.deepEqual(core.dimensions('S', 'short', { S: { short: [999, ''] } }), [270, 80]);
+  assert.deepEqual(core.dimensions('S', 'short'), [180, 85]);
+  assert.deepEqual(core.dimensions('S', 'short', { S: { short: [999, ''] } }), [297, 85]);
   assert.deepEqual(core.dimensions('L', 'single'), [297, 210]);
   assert.deepEqual(core.dimensions('XL', 'single'), [270, 210]);
   assert.deepEqual(core.dimensions('M', 'single'), [180, 210]);
   // Alte Anpassungen für kurz und lang gelten beim Einzelformat nicht.
   assert.deepEqual(core.dimensions('M', 'single', { M: { short: [200, 100] } }), [180, 210]);
-  assert.deepEqual(core.dimensions('M', 'single', { M: { single: [999, 1] } }), [297, 180]);
+  assert.deepEqual(core.dimensions('M', 'single', { M: { single: [999, 1] } }), [297, 60]);
 });
 
 test('Bilder: ohne Auswahl die ersten mit Foto, sonst die gewählten', () => {
@@ -43,38 +41,57 @@ test('Bilder: ohne Auswahl die ersten mit Foto, sonst die gewählten', () => {
   assert.deepEqual(ids(null, 2), ['2', '3']);
   assert.deepEqual(ids(['4', 'gelöscht', '1', '2'], 3), ['4', '2']);
   assert.deepEqual(ids([], 3), []);
-  assert.equal(core.tileLimit('S'), 3);
-  assert.equal(core.tileLimit('M'), 3);
-  assert.equal(core.tileLimit('XL'), 2);
 });
 
 test('Druckliste ergibt je Box kurze und lange Etiketten', () => {
   const boxes = core.toBoxes([{ id: 'a', name: 'Box_1_XS' }, { id: 'b', name: 'Box_2_M' }]);
-  const labels = core.expandLabels(boxes, { b: { short: 2, long: 0 }, a: { short: 1, long: 1 } });
+  const labels = core.expandLabels(boxes, { b: { short: 2, long: 0 }, a: { count: 1 } });
   assert.deepEqual(
     labels.map((l) => [l.box.id, l.side, l.width]),
-    [['a', 'short', 120], ['a', 'long', 180], ['b', 'single', 180], ['b', 'single', 180]],
+    [['a', 'single', 148], ['b', 'single', 180], ['b', 'single', 180]],
   );
   const counts = (entry) => core.expandLabels(boxes, { b: entry }).length;
   assert.equal(counts({ count: 1 }), 1);
   assert.equal(counts({ count: 0 }), 0);
 });
 
-test('Einzelformat: jedes Etikett bekommt ein eigenes Blatt', () => {
-  const single = { side: 'single', height: 210 };
-  const low = { side: 'short', height: 75 };
-  assert.deepEqual(core.paginate([low, single, single, low]), [[low, low], [single], [single]]);
+test('Blattaufteilung: niedrige Etiketten am oberen und unteren Rand, hohe allein', () => {
+  const place = (sizes) =>
+    core.paginate(sizes.map(([width, height]) => ({ width, height }))).map((page) => page.map((l) => [l.x, l.y]));
+  const xs = [148, 85];
+  assert.deepEqual(place([xs, xs, xs, xs, xs]), [[[0, 0], [148, 0], [0, 125], [148, 125]], [[0, 0]]]);
+  assert.deepEqual(place([[180, 85], [240, 85]]), [[[0, 0], [0, 125]]]);
+  assert.deepEqual(place([xs, [180, 210], xs]), [[[0, 0], [148, 0]], [[0, 0]]]);
 });
 
-test('Bilder auf M: ein Querformat oder bis zu drei Hochformate', () => {
+test('Schnittzeichen nur an Kanten, die nicht am Blattrand liegen', () => {
+  const marks = (size, copies) => {
+    const [box] = core.toBoxes([{ id: 'a', name: `Box_1_${size}` }]);
+    const [width, height] = core.dimensions(size, 'single');
+    const data = new Map([['a', { path: [], qr: 'data:,', images: [] }]]);
+    const pages = core.paginate(Array(copies).fill({ box, side: 'single', width, height }));
+    const html = core.documentHtml(pages, data, false);
+    return [...html.matchAll(/class="cutmark (.)" style="left:([\d.]+)mm;top:([\d.]+)mm/g)].map((m) => m.slice(1).join(' '));
+  };
+  assert.deepEqual(marks('L', 1), []);
+  assert.deepEqual(marks('XL', 1), ['v 269.9 4', 'v 269.9 201']);
+  // Vier XS: ein senkrechter und zwei waagrechte Schnitte.
+  assert.deepEqual(marks('XS', 4), [
+    'v 147.9 4', 'v 147.9 80', 'h 4 84.9', 'h 288 84.9', 'v 147.9 125', 'v 147.9 201', 'h 4 124.9', 'h 288 124.9',
+  ]);
+});
+
+test('Bilder ohne Auswahl je nach Layout', () => {
   const wide = { width: 4, height: 3 };
   const tall = { width: 3, height: 4 };
-  const choose = (images) => core.chooseImages(images, 3);
-  assert.deepEqual(choose([]), []);
-  assert.deepEqual(choose([wide, tall, tall]), [wide]);
-  assert.deepEqual(choose([tall]), [tall]);
-  assert.deepEqual(choose([tall, wide, tall]), [tall, tall]);
-  assert.deepEqual(choose([tall, tall, wide, tall, tall]), [tall, tall, tall]);
+  const tallLabel = (images) => core.chooseImages(images, 'tall', 3);
+  assert.deepEqual(tallLabel([]), []);
+  assert.deepEqual(tallLabel([wide, tall, tall]), [wide]);
+  assert.deepEqual(tallLabel([tall, wide, tall]), [tall, tall]);
+  assert.deepEqual(tallLabel([tall, tall, wide, tall, tall]), [tall, tall, tall]);
+  assert.deepEqual(core.chooseImages([tall, wide, wide], 'low', 1), [wide]);
+  assert.deepEqual(core.chooseImages([tall, tall], 'low', 1), [tall]);
+  assert.deepEqual(core.chooseImages([tall, wide, tall], 'column', 2), [tall, wide]);
 });
 
 test('Fotos eines Lagerplatzes: nur Fotos, Hauptfoto zuerst', () => {
@@ -117,37 +134,19 @@ test('Markdown: HTML wird maskiert, Unterstriche in Namen bleiben', () => {
   assert.equal(core.markdownHtml('[Liste](http://x) ![b](y.png)'), '<h1>Liste </h1>');
 });
 
-test('Markdown: Klartext für Boxliste und übrige Etiketten', () => {
+test('Markdown: Klartext für die Boxliste', () => {
   assert.equal(core.plainText('## A & B\n\n- **x**\n- y'), 'A & B\n• x\n• y');
 });
 
 test('Etikett M: grosse Nummer, Markdown-Beschriftung, Bilder ohne Unterschrift', () => {
   const [box] = core.toBoxes([{ id: 'a', name: 'Box_088_M', description: '# Winter' }]);
   const data = new Map([['a', { path: ['Keller'], qr: 'data:,', images: ['data:,1', 'data:,2'] }]]);
-  const html = core.documentHtml([[{ box, side: 'single', width: 180, height: 210 }]], data, false);
+  const html = core.documentHtml([[{ box, side: 'single', width: 180, height: 210, x: 0, y: 0 }]], data, false);
   assert.ok(html.includes('<div class="number">088</div>'));
   assert.ok(html.includes('<h1>Winter</h1>'));
   assert.ok(html.includes('style="height:66mm"><img src="data:,1" alt=""><img src="data:,2" alt=""></div>'));
-  assert.ok(html.includes('class="page solo"'));
+  assert.ok(html.includes('class="label tall"'));
   assert.ok(!html.includes('class="caption"'));
-});
-
-test('niedrige Etiketten teilen sich eine Seite, hohe nicht', () => {
-  const heights = (pages) => pages.map((page) => page.map((l) => l.height));
-  assert.deepEqual(heights(core.paginate([75, 75, 80, 80].map(label))), [[75, 75], [80, 80]]);
-  assert.deepEqual(heights(core.paginate([120, 120].map(label))), [[120], [120]]);
-  // Eine Lücke auf einer früheren Seite wird noch gefüllt.
-  assert.deepEqual(heights(core.paginate([75, 120, 75].map(label))), [[75, 75], [120]]);
-});
-
-test('jedes Standardetikett passt samt Schnittzeichen und Kontrolllinie auf die Seite', () => {
-  for (const [size, profile] of Object.entries(core.PROFILES)) {
-    for (const side of core.sidesOf(size).filter((s) => s !== 'single')) {
-      const [width, height] = profile[side];
-      assert.ok(width + 2 * core.BLEED <= core.PAGE.width, `${size} ${side} Breite`);
-      assert.ok(height + 2 * core.BLEED + 10 <= core.PAGE.height, `${size} ${side} Höhe`);
-    }
-  }
 });
 
 test('gespeicherter Zustand wird bereinigt', () => {
@@ -194,13 +193,23 @@ test('Artikel-Etikett zeigt Tags, maskiert Texte und prüft Farben', () => {
 });
 
 test('Texte aus Homebox werden im Druckdokument maskiert', () => {
-  const [box] = core.toBoxes([{ id: 'a', name: 'Box_1_M', description: '<script>x</script>' }]);
-  const data = new Map([['a', { path: ['A & B'], qr: 'data:,', tiles: [{ name: '"<b>', image: 'data:,' }], more: 2 }]]);
-  const html = core.documentHtml([[{ box, width: 180, height: 120 }]], data, false);
+  const [box] = core.toBoxes([{ id: 'a', name: 'Box_1_S', description: '<script>x</script>' }]);
+  const data = new Map([['a', { path: ['A & B'], qr: 'data:,', images: ['"<b>'] }]]);
+  const html = core.documentHtml([[{ box, side: 'short', width: 180, height: 85, x: 0, y: 0 }]], data, false);
   assert.ok(!html.includes('<script>'));
   assert.ok(html.includes('A &amp; B'));
   assert.ok(html.includes('&quot;&lt;b&gt;'));
-  assert.ok(html.includes('+ 2 weitere'));
+});
+
+test('XS und S: Nummer links, Bild daneben oder darunter', () => {
+  const html = (width) => {
+    const [box] = core.toBoxes([{ id: 'a', name: 'Box_7_S', description: 'Winter' }]);
+    const data = new Map([['a', { path: [], qr: 'data:,', images: ['data:,1'] }]]);
+    return core.documentHtml([[{ box, side: 'long', width, height: 85, x: 0, y: 0 }]], data, false);
+  };
+  assert.ok(html(240).includes('class="label low beside"'));
+  assert.ok(html(180).includes('class="label low stacked"'));
+  assert.ok(html(180).includes('--side:76mm'));
 });
 
 test('Testdruck: jedes Format jeder Grösse, mit angepassten Massen beschriftet', () => {
@@ -211,40 +220,39 @@ test('Testdruck: jedes Format jeder Grösse, mit angepassten Massen beschriftet'
   );
   const medium = labels.find((l) => l.box.id === 'test-S-short');
   assert.deepEqual([medium.width, medium.height], [200, 100]);
-  assert.ok(medium.box.description.startsWith('TESTDRUCK S kurz: 200 × 100 mm'));
-  assert.equal(data.get('test-S-long').tiles.length, core.tileLimit('S', { S: { short: [200, 100] } }));
-  assert.equal(data.get('test-M').images.length, 3);
-  assert.equal(core.paginate(core.testLabels().labels, true).length, 5);
+  assert.ok(medium.box.description.includes('TESTDRUCK S kurz: 200 × 100 mm'));
+  assert.equal(data.get('test-S-long').images.length, 1);
+  assert.equal(data.get('test-M-single').images.length, 3);
+  assert.equal(core.paginate(core.testLabels().labels).length, 5);
 });
 
 test('Hinweise: Leerzeile fehlt nur, wenn Zeilen zum Titel verschmelzen', () => {
-  const short = (text, size = 'M') => core.descriptionHints(text, size).short;
+  const short = (text) => core.descriptionHints(text).short;
   assert.equal(short('Winterkleider\nSkisocken'), 'Leerzeile nach dem Titel einfügen');
   assert.equal(short('Winterkleider\n\nSkisocken\nMützen'), null);
   assert.equal(short('Winterkleider  \nSkisocken'), null);
   assert.equal(short('# Winter\nSkisocken'), null);
-  assert.equal(short('Winterkleider\nSkisocken', 'S'), null);
-  const message = (text) => core.descriptionHints(text, 'M').messages[0];
+  const message = (text) => core.descriptionHints(text).messages[0];
   assert.match(message('a\nb'), /bildet der ganze Text einen grossen Titel/);
   assert.match(message('a\nb\n\nc'), /bilden die ersten 2 Zeilen zusammen einen grossen Titel/);
 });
 
 test('Hinweise: Abschneiden geht vor, nicht Druckbares wird gemeldet', () => {
-  const cut = core.descriptionHints('a\nb', 'M', { cut: true });
+  const cut = core.descriptionHints('a\nb', { cut: true });
   assert.equal(cut.level, 'warn');
   assert.equal(cut.short, 'Text wird abgeschnitten');
   assert.equal(cut.messages.length, 2);
-  assert.equal(core.descriptionHints('x', 'S', { cut: true, lines: 2 }).short, 'Nur 2 Zeilen werden gedruckt');
   for (const text of ['<br>', '![a](b.png)', '| a | b |', '```']) {
-    assert.equal(core.descriptionHints(text, 'L').short, 'Teile werden nicht so gedruckt', text);
+    assert.equal(core.descriptionHints(text).short, 'Teile werden nicht so gedruckt', text);
   }
 });
 
 test('Hinweise: ohne Warnung nur Information', () => {
-  assert.deepEqual(core.descriptionHints('', 'M'), {
+  assert.deepEqual(core.descriptionHints(''), {
     level: 'info', short: null, messages: ['Da die Beschreibung leer ist, hat das Etikett keine Beschriftung.'],
   });
-  assert.deepEqual(core.descriptionHints('Winter', 'M', { size: 18 }).messages, ['Da der Text lang ist, wird die Schrift auf 18 pt verkleinert.']);
+  assert.deepEqual(core.descriptionHints('Winter', { size: 18 }).messages, ['Da der Text lang ist, wird die Schrift auf 18 pt verkleinert.']);
+  assert.match(core.descriptionHints('Winter', { noImage: true }).messages[0], /kein Bild/);
 });
 
 test('Vorschau: ein Etikett ohne Blatt, Text maskiert', () => {
@@ -275,9 +283,9 @@ test('L und XL: Bildspalte, Schnittzeichen nur bei XL, Beschriftung über 40 %',
     const [box] = core.toBoxes([{ id: 'a', name: `Box_7_${size}`, description: 'Winter' }]);
     const [width, height] = core.dimensions(size, 'single');
     const data = new Map([['a', { path: [], qr: 'data:,', images }]]);
-    return core.documentHtml([[{ box, side: 'single', width, height }]], data, false).split('<body>')[1];
+    return core.documentHtml([[{ box, side: 'single', width, height, x: 0, y: 0 }]], data, false).split('<body>')[1];
   };
-  assert.ok(html('L', ['data:,1']).includes('class="label single wide"'));
+  assert.ok(html('L', ['data:,1']).includes('class="label column"'));
   assert.ok(html('L', ['data:,1']).includes('<div class="photos"><img'));
   assert.ok(html('L', []).includes('class="text full"'));
   assert.ok(!html('L', []).includes('cutmark'));
