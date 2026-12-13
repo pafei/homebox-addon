@@ -47,13 +47,13 @@ Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
 
 ### Boxen
 
-- Boxen sind Lagerplätze mit dem Namen `Box_<Nr>_<Grösse>`, Grösse `XS`, `S`, `M`, `L` oder `XL`.
+- Boxen sind Lagerplätze mit dem Namen `Box_<Nr>_<Grösse>`, Grösse `XS`, `S`, `M`, `L`, `XL` oder `XXL`.
 - Boxen im Dialog ankreuzen oder auf der Seite einer Box **+ Druckliste** wählen.
 - Je Box sind zwei gleiche Etiketten voreingestellt, bei S eines für die kurze und eines für die lange Seite.
 - Taschen (Lagerplätze in der Box) und deren Inhalt erscheinen nicht.
 - Druckliste, Bildauswahl und Masse bleiben im `localStorage` dieses Browsers gespeichert.
 - **Testdruck** druckt von jedem Format ein Etikett mit Platzhaltern, Massangabe und 50-mm-Kontrolllinie
-  (5 Seiten mit den Standardmassen), zum Anprobieren an den Boxen. Passt ein Mass nicht, unter
+  (6 Seiten mit den Standardmassen), zum Anprobieren an den Boxen. Passt ein Mass nicht, unter
   **Masse und Optionen** ändern; die Vorschau folgt sofort.
 
 ### Die Etiketten
@@ -64,7 +64,7 @@ Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
 | S | 180 × 85 mm (kurz), 240 × 85 mm (lang) | wie XS; lang mit dem Bild rechts |
 | M | 180 × 210 mm | Kopf, Beschriftung, Bilder |
 | L | 297 × 210 mm (ganzes Blatt) | Kopf, darunter Beschriftung und Bildspalte |
-| XL | 270 × 210 mm | wie L |
+| XL, XXL | 270 × 210 mm | wie L |
 
 - **Nummer:** übergross, dazu Name, Lagerpfad und QR-Code.
 - **Beschriftung:** die Beschreibung der Box, mit Markdown.
@@ -75,9 +75,9 @@ Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
 - **Bilder:** ohne Bildunterschrift. Von selbst kommen die Fotos am Lagerplatz, sonst Fotos der Gegenstände.
   - XS und S: ein Bild, bevorzugt ein Querformat. Auf XS und S kurz entfällt es, wenn der Text den Platz braucht.
   - M: ein Querformat oder bis zu drei Hochformate.
-  - L und XL: bis zu zwei Bilder übereinander; ein einzelnes bekommt die ganze Spalte.
+  - L, XL und XXL: bis zu zwei Bilder übereinander; ein einzelnes bekommt die ganze Spalte.
 - Unter **Bilder wählen** stehen die Fotos am Lagerplatz und jene der Gegenstände, frei kombinierbar. Eine
-  eigene Auswahl wird vollständig gedruckt (XS und S ein Bild, M bis drei, L und XL bis zwei).
+  eigene Auswahl wird vollständig gedruckt (XS und S ein Bild, M bis drei, L, XL und XXL bis zwei).
 
 ### Beim Bearbeiten einer Box
 
@@ -106,7 +106,7 @@ der Schnittzeichen. Die Etiketten liegen am Blattrand:
 
 - **XS:** vier je Blatt, ein senkrechter und zwei waagrechte Schnitte.
 - **S:** lang oben, kurz unten, vier Schnitte.
-- **M und XL:** ein Etikett je Blatt, ein Schnitt.
+- **M, XL und XXL:** ein Etikett je Blatt, ein Schnitt.
 - **L:** ein Etikett füllt das Blatt, kein Schnitt.
 
 Die Masse sind Startwerte, keine vermessenen SAMLA-Wände. Unter **Masse und Optionen** lassen sie sich

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.9.0
+// @version      1.10.0
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und Artikel, mit Vorschau beim Bearbeiten einer Box.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.9.0';
-  const STAND = '13.12.2026 19:12';
+  const VERSION = '1.10.0';
+  const STAND = '13.12.2026 19:22';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -33,6 +33,7 @@
     // Die Bildspalten lassen über 40 % der Fläche für die Beschriftung.
     L: { litres: 45, layout: 'column', single: [297, 210], column: 100, images: 2 }, // ganzes Blatt, kein Schnitt
     XL: { litres: 65, layout: 'column', single: [270, 210], column: 90, images: 2 },
+    XXL: { litres: 130, layout: 'column', single: [270, 210], column: 90, images: 2 }, // wie XL
   };
 
   // Schriftgrösse der Beschriftung in pt: normal und kleinstmöglich.
@@ -51,7 +52,7 @@
   };
 
   function parseBoxName(name) {
-    const match = /^Box_(\d+)_(XS|S|M|L|XL)$/i.exec(String(name).trim());
+    const match = /^Box_(\d+)_(XS|S|M|L|XL|XXL)$/i.exec(String(name).trim());
     if (!match) return null;
     return { nr: Number(match[1]), size: match[2].toUpperCase() };
   }
@@ -1186,7 +1187,7 @@
         boxes = await repository.boxes();
         refresh();
         renderSizeTable();
-        if (!boxes.length) throw new Error('Keine Lagerplätze mit dem Namen Box_<Nr>_<XS|S|M|L|XL> gefunden.');
+        if (!boxes.length) throw new Error('Keine Lagerplätze mit dem Namen Box_<Nr>_<XS|S|M|L|XL|XXL> gefunden.');
       },
       async build(isStale) {
         if (testPrint.checked) return buildTest();

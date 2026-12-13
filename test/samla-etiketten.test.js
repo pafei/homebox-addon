@@ -7,7 +7,7 @@ const core = require('../src/samla-etiketten.user.js');
 test('Boxnamen liefern Nummer und Grösse', () => {
   assert.deepEqual(core.parseBoxName('Box_27_M'), { nr: 27, size: 'M' });
   assert.deepEqual(core.parseBoxName(' box_3_xl '), { nr: 3, size: 'XL' });
-  for (const name of ['Box_27', 'Box_27_XXL', 'Box_a_M', 'Regal B', 'Box_1_M alt']) {
+  for (const name of ['Box_27', 'Box_27_XXXL', 'Box_a_M', 'Regal B', 'Box_1_M alt']) {
     assert.equal(core.parseBoxName(name), null, name);
   }
 });
@@ -29,6 +29,8 @@ test('angepasste Masse werden begrenzt, leere Werte ignoriert', () => {
   assert.deepEqual(core.dimensions('S', 'short', { S: { short: [999, ''] } }), [297, 85]);
   assert.deepEqual(core.dimensions('L', 'single'), [297, 210]);
   assert.deepEqual(core.dimensions('XL', 'single'), [270, 210]);
+  assert.deepEqual(core.parseBoxName('Box_4_xxl'), { nr: 4, size: 'XXL' });
+  assert.deepEqual(core.PROFILES.XXL, { ...core.PROFILES.XL, litres: 130 });
   assert.deepEqual(core.dimensions('M', 'single'), [180, 210]);
   // Alte Anpassungen für kurz und lang gelten beim Einzelformat nicht.
   assert.deepEqual(core.dimensions('M', 'single', { M: { short: [200, 100] } }), [180, 210]);
@@ -223,7 +225,7 @@ test('Testdruck: jedes Format jeder Grösse, mit angepassten Massen beschriftet'
   assert.ok(medium.box.description.includes('TESTDRUCK S kurz: 200 × 100 mm'));
   assert.equal(data.get('test-S-long').images.length, 1);
   assert.equal(data.get('test-M-single').images.length, 3);
-  assert.equal(core.paginate(core.testLabels().labels).length, 5);
+  assert.equal(core.paginate(core.testLabels().labels).length, 6);
 });
 
 test('Hinweise: Leerzeile fehlt nur, wenn Zeilen zum Titel verschmelzen', () => {
