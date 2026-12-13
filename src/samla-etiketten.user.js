@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.7.0
+// @version      1.7.1
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und Artikel, mit Vorschau beim Bearbeiten einer Box.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.7.0';
-  const STAND = '13.12.2026 18:45';
+  const VERSION = '1.7.1';
+  const STAND = '13.12.2026 18:52';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -511,7 +511,8 @@
     .label.wide { display: grid; padding: 8mm; gap: 3mm 5mm; grid-template-columns: minmax(0, 1fr) var(--column);
                   grid-template-rows: 44mm minmax(0, 1fr); }
     .wide .head { grid-column: 1 / -1; height: 44mm; min-height: 44mm; }
-    .wide .number { font-size: 170pt; line-height: 44mm; }
+    /* Höchstens 160pt: grössere Ziffern ragen oben aus dem 44 mm hohen Kopf und werden abgeschnitten. */
+    .wide .number { font-size: 160pt; line-height: 44mm; }
     .wide .eyebrow { font-size: 9pt; }
     .wide .name { font-size: 16pt; }
     .wide .path { font-size: 11pt; }
