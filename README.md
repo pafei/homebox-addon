@@ -4,7 +4,8 @@
 
 Userscript für [Homebox](https://github.com/sysadminsmedia/homebox), das zwei Arten von Etiketten druckt:
 
-- **Boxen:** voller Boxname, Lagerpfad, Beschreibung, Fotos einiger Gegenstände und QR-Code.
+- **Boxen:** voller Boxname, Lagerpfad, Beschreibung, Fotos und QR-Code. Grösse M hat ein eigenes Layout mit
+  grosser Boxnummer.
 - **Artikel** (z. B. Kleider): grosses Foto, Name, Tags, Beschreibung und QR-Code auf einem halben A4-Blatt.
 
 ### Auf dem Server einbinden (für alle Benutzer)
@@ -49,14 +50,27 @@ Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
 
 - Boxen sind Lagerplätze mit dem Namen `Box_<Nr>_<Grösse>`, Grösse `XS`, `S`, `M`, `L` oder `XL`.
 - Boxen im Dialog ankreuzen oder auf der Seite einer Box **+ Druckliste** wählen.
-- Je Box ist ein Etikett für die kurze und eines für die lange Seite voreingestellt.
-- Auf das Etikett kommen die ersten Fotos (nach Name sortiert), 3 bei XS/S, sonst 4. Mit
+- Je Box ist ein Etikett für die kurze und eines für die lange Seite voreingestellt, bei M zwei gleiche.
+- Auf die Etiketten XS, S, L und XL kommen die ersten Fotos (nach Name sortiert), 3 bei XS/S, sonst 4. Mit
   **Bilder wählen** lassen sie sich austauschen.
 - Taschen (Lagerplätze in der Box) und deren Inhalt erscheinen nicht.
 - Druckliste, Bildauswahl und Masse bleiben im `localStorage` dieses Browsers gespeichert.
 - **Testdruck** druckt von jeder Grösse ein kurzes und ein langes Etikett mit Platzhaltern, Massangabe und
-  50-mm-Kontrolllinie (8 Seiten mit den Standardmassen), zum Anprobieren an den Boxen. Passt ein Mass
+  50-mm-Kontrolllinie (7 Seiten mit den Standardmassen), zum Anprobieren an den Boxen. Passt ein Mass
   nicht, unter **Masse und Optionen** ändern; die Vorschau folgt sofort.
+
+### Etikett M
+
+180 × 210 mm, für alle Seiten der Box gleich:
+
+- **Kopf:** die Boxnummer übergross, daneben Name, Lagerpfad und QR-Code.
+- **Beschriftung:** die Beschreibung der Box, mit Markdown.
+  - `#`, `##`, `###` sind Titel verschiedener Stufen. Ohne jeden Titel wird der erste Absatz zum Titel.
+  - Wie in Homebox beginnt ein neuer Absatz erst nach einer Leerzeile.
+  - Listen, **fett** und *kursiv* funktionieren; Links erscheinen als Text, Bilder im Text fehlen.
+  - Langer Text wird kleiner gesetzt; reicht das nicht, wird er abgeschnitten und der Dialog warnt.
+- **Bilder:** ein Querformat oder zwei Hochformate, ohne Bildunterschrift. Verwendet werden die Fotos am
+  Lagerplatz selbst, sonst Fotos der Gegenstände. Eine eigene Auswahl unter **Bilder wählen** geht beidem vor.
 
 ### Artikel
 
@@ -68,8 +82,12 @@ Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
 
 ### Boxen drucken
 
-A4 quer, Skalierung **100 %**, Kopf- und Fusszeilen aus. Geschnitten wird entlang der Schnittzeichen. Sie stehen an jeder Ecke aussen und innen, damit nach dem
-ersten Schnitt noch Zeichen für die übrigen Kanten bleiben.
+A4 quer, Skalierung **100 %**, Ränder auf „Standard“, Kopf- und Fusszeilen aus. Geschnitten wird entlang
+der Schnittzeichen.
+
+- **M:** ein Etikett je Blatt, links, oben und unten am Blattrand. Ein Schnitt genügt.
+- **XS, S, L, XL:** Schnittzeichen an jeder Ecke aussen und innen, damit nach dem ersten Schnitt noch Zeichen
+  für die übrigen Kanten bleiben.
 
 Die Masse sind Startwerte, keine vermessenen SAMLA-Wände. Unter **Masse und Optionen** lassen sie sich
 anpassen; dort gibt es auch eine 50-mm-Kontrolllinie, um die Skalierung zu prüfen.

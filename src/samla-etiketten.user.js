@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.4.1
+// @version      1.5.0
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und für einzelne Artikel.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.4.1';
-  const STAND = '12.12.2026 12:06';
+  const VERSION = '1.5.0';
+  const STAND = '13.12.2026 17:29';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -23,7 +23,7 @@
   const PROFILES = {
     XS: { litres: 5, short: [120, 75], long: [180, 75] },
     S: { litres: 11, short: [180, 80], long: [240, 80] },
-    M: { litres: 22, short: [180, 120], long: [240, 120] },
+    M: { litres: 22, single: [180, 210] }, // ein Format für alle Seiten, siehe singleLabelHtml
     L: { litres: 45, short: [240, 140], long: [270, 140] },
     XL: { litres: 65, short: [240, 170], long: [270, 170] },
   };
@@ -37,6 +37,12 @@
   const LIMITS = { minWidth: 80, maxWidth: 270, minHeight: 55, maxHeight: 170 };
   const MAX_COPIES = 4;
 
+  // Einzelformat: A4 quer ohne Seitenrand, oben links angelegt, damit nur ein Schnitt nötig ist.
+  const SHEET = { width: 297, height: 210 };
+  const SINGLE_LIMITS = { minWidth: 160, maxWidth: 250, minHeight: 180, maxHeight: 210 };
+  const SINGLE_COPIES = 2;
+  const SINGLE_IMAGES = 2;
+
   // Artikel: zwei A5-Hälften je A4-Blatt, ohne Seitenrand, damit der Schnitt genau in der Mitte liegt.
   const ITEM_FORMATS = {
     portrait: { title: 'A5 hoch (A4 quer, halbieren)', paper: 'A4 quer', css: 'landscape', page: [297, 210] },
@@ -48,6 +54,9 @@
     if (!match) return null;
     return { nr: Number(match[1]), size: match[2].toUpperCase() };
   }
+
+  /** Die Etikettenseiten einer Grösse: entweder ein Einzelformat oder kurz und lang. */
+  const sidesOf = (size) => (PROFILES[size].single ? ['single'] : ['short', 'long']);
 
   /** Lagerplätze, die dem Namensschema folgen, nach Nummer sortiert. */
   function toBoxes(locations) {
@@ -76,9 +85,10 @@
   function dimensions(size, side, overrides) {
     const [width, height] = PROFILES[size][side];
     const custom = overrides?.[size]?.[side] || [];
+    const limits = side === 'single' ? SINGLE_LIMITS : LIMITS;
     return [
-      clamp(custom[0], LIMITS.minWidth, LIMITS.maxWidth, width),
-      clamp(custom[1], LIMITS.minHeight, LIMITS.maxHeight, height),
+      clamp(custom[0], limits.minWidth, limits.maxWidth, width),
+      clamp(custom[1], limits.minHeight, limits.maxHeight, height),
     ];
   }
 
@@ -88,6 +98,7 @@
 
   /** Anzahl Bildkacheln; richtet sich nach dem niedrigeren der beiden Etiketten. */
   function tileLimit(size, overrides) {
+    if (PROFILES[size].single) return SINGLE_IMAGES;
     const height = Math.min(dimensions(size, 'short', overrides)[1], dimensions(size, 'long', overrides)[1]);
     return isCompact(height) ? 3 : 4;
   }
@@ -106,37 +117,67 @@
       .slice(0, limit);
   }
 
+  /**
+   * Ein Bild im Querformat oder zwei im Hochformat. Das erste Bild entscheidet; ein zweites kommt
+   * nur dazu, wenn beide nicht breiter als hoch sind.
+   */
+  function chooseImages(images) {
+    const [first, ...rest] = images;
+    if (!first) return [];
+    const upright = (image) => image.height >= image.width;
+    if (!upright(first)) return [first];
+    const second = rest.find(upright);
+    return second ? [first, second] : [first];
+  }
+
   /** Ein Eintrag je zu druckendem Etikett, in der Reihenfolge der Boxnummern. */
   function expandLabels(boxes, queue, overrides) {
     const labels = [];
     for (const box of boxes) {
       const entry = queue[box.id];
       if (!entry) continue;
-      for (const side of ['short', 'long']) {
+      for (const side of sidesOf(box.size)) {
         const [width, height] = dimensions(box.size, side, overrides);
-        for (let i = 0; i < entry[side]; i++) labels.push({ box, side, width, height });
+        const copies = side === 'single' ? (entry.count ?? SINGLE_COPIES) : entry[side];
+        for (let i = 0; i < copies; i++) labels.push({ box, side, width, height });
       }
     }
     return labels;
   }
 
   /**
-   * Von jeder Grösse je ein kurzes und ein langes Etikett mit Platzhaltern, zum Anprobieren an den
+   * Von jeder Grösse jedes Format einmal mit Platzhaltern, zum Anprobieren an den
    * Boxen. Die Texte sind absichtlich lang, damit sich zeigt, ob echte Inhalte noch Platz haben.
    */
   function testLabels(overrides) {
     const sides = { short: 'kurz', long: 'lang' };
-    const image =
+    const placeholder = (width, height) =>
       'data:image/svg+xml,' +
       encodeURIComponent(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30">' +
-          '<path d="M1 1H39V29H1ZM1 1L39 29M39 1L1 29" fill="none" stroke="#8aa0b0"/></svg>',
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">` +
+          `<path d="M1 1H${width - 1}V${height - 1}H1ZM1 1L${width - 1} ${height - 1}M${width - 1} 1L1 ${height - 1}" ` +
+          'fill="none" stroke="#8aa0b0"/></svg>',
       );
+    const image = placeholder(40, 30);
+    const path = ['Liegenschaft Musterweg', 'Keller', 'Regal B, Tablar 3'];
     const labels = [];
     const data = new Map();
     for (const size of Object.keys(PROFILES)) {
-      for (const side of Object.keys(sides)) {
+      for (const side of sidesOf(size)) {
         const [width, height] = dimensions(size, side, overrides);
+        if (side === 'single') {
+          const box = {
+            id: `test-${size}`,
+            name: `Box_888_${size}`,
+            size,
+            description:
+              '# Winterkleider\n\n## Skisocken, Handschuhe und Mützen\n\n' +
+              `TESTDRUCK ${size}: ${width} × ${height} mm`,
+          };
+          labels.push({ box, side, width, height });
+          data.set(box.id, { path, images: [placeholder(30, 40), placeholder(30, 40)] });
+          continue;
+        }
         const box = {
           id: `test-${size}-${side}`,
           name: `Box_88_${size}`,
@@ -147,7 +188,7 @@
         };
         labels.push({ box, side, width, height });
         data.set(box.id, {
-          path: ['Liegenschaft Musterweg', 'Keller', 'Regal B, Tablar 3'],
+          path,
           tiles: Array.from({ length: tileLimit(size, overrides) }, (_, i) => ({
             name: `Gegenstand ${i + 1} mit langem Namen`,
             image,
@@ -164,6 +205,10 @@
     const available = PAGE.height - (withRuler ? RULER_HEIGHT : 0);
     const pages = [];
     for (const label of labels) {
+      if (label.side === 'single') {
+        pages.push({ used: Infinity, labels: [label] });
+        continue;
+      }
       const needed = label.height + 2 * BLEED;
       let page = pages.find((p) => p.used + GAP + needed <= available);
       if (page) {
@@ -184,6 +229,14 @@
     return photo ? { id: photo.id, thumbnailId: photo.thumbnail?.id || null } : null;
   }
 
+  /** Alle Fotos, die an einem Eintrag selbst hängen, das Hauptfoto zuerst. */
+  function photosOf(entity) {
+    return (entity.attachments || [])
+      .filter((a) => a.type === 'photo')
+      .sort((a, b) => Number(Boolean(b.primary)) - Number(Boolean(a.primary)))
+      .map((a) => ({ id: a.id, thumbnailId: a.thumbnail?.id || null }));
+  }
+
   /** Je Exemplar ein Eintrag, zwei Einträge je Blatt, in der Reihenfolge der Druckliste. */
   function paginateItems(queue) {
     const halves = Object.entries(queue).flatMap(([id, copies]) => Array(copies).fill(id));
@@ -201,6 +254,7 @@
       state.queue[id] = {
         short: clamp(entry.short, 0, MAX_COPIES, 1),
         long: clamp(entry.long, 0, MAX_COPIES, 1),
+        count: clamp(entry.count, 0, MAX_COPIES, SINGLE_COPIES),
         picks: Array.isArray(entry.picks) ? entry.picks.filter((p) => typeof p === 'string') : null,
       };
     }
@@ -222,14 +276,105 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Markdown der Beschreibung (der Teil, der auf einem Etikett Sinn ergibt)
+  // ---------------------------------------------------------------------------
+
+  /** Auszeichnungen innerhalb einer Zeile; liefert maskiertes HTML. */
+  function inlineMarkdown(text) {
+    const escaped = [];
+    let html = escapeHtml(
+      String(text)
+        .replace(/\\([\\`*_{}\[\]()#+\-.!~>|])/g, (_, c) => `\u0000${escaped.push(c) - 1}\u0000`)
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/`([^`]*)`/g, '$1'),
+    );
+    // Unterstriche nur an Wortgrenzen, damit Namen wie Box_88_M bleiben.
+    html = html
+      .replace(/\*\*(?=\S)(.*?\S)\*\*/g, '<strong>$1</strong>')
+      .replace(/(?<![\p{L}\p{N}_])__(?=\S)(.*?\S)__(?![\p{L}\p{N}_])/gu, '<strong>$1</strong>')
+      .replace(/\*(?=[^\s*])(.*?[^\s*])\*/g, '<em>$1</em>')
+      .replace(/(?<![\p{L}\p{N}_])_(?=[^\s_])(.*?[^\s_])_(?![\p{L}\p{N}_])/gu, '<em>$1</em>')
+      .replace(/~~(?=\S)(.*?\S)~~/g, '<s>$1</s>');
+    return html.replace(/\u0000(\d+)\u0000/g, (_, i) => escapeHtml(escaped[i]));
+  }
+
+  /** Zerlegt in Überschriften, Absätze und Listen. Wie in Homebox trennt erst eine Leerzeile. */
+  function markdownBlocks(text) {
+    const blocks = [];
+    let open = null;
+    for (const raw of String(text).split(/\r?\n/)) {
+      const line = raw.replace(/^\s*(>\s?)+/, '').trim();
+      const heading = /^(#{1,6})(?:\s+(.*?))?(?:\s+#+)?$/.exec(line);
+      const item = /^(?:([-*+])|(\d{1,9})[.)])\s+(.*)$/.exec(line);
+      if (!line) {
+        open = null;
+      } else if (open?.type === 'p' && /^(=+|-+)$/.test(line)) {
+        open.type = line[0] === '=' ? 'h1' : 'h2';
+        open = null;
+      } else if (/^([-*_])(\s*\1){2,}$/.test(line)) {
+        open = null;
+      } else if (heading) {
+        if (heading[2]) blocks.push({ type: `h${heading[1].length}`, lines: [heading[2]] });
+        open = null;
+      } else if (item) {
+        const type = item[2] ? 'ol' : 'ul';
+        if (open?.type !== type) blocks.push((open = { type, start: Number(item[2] || 1), lines: [] }));
+        open.lines.push(item[3]);
+      } else if (open?.type === 'ul' || open?.type === 'ol') {
+        open.lines[open.lines.length - 1] += ` ${line}`;
+      } else {
+        // Zwei Leerzeichen oder ein Backslash am Zeilenende erzwingen einen Umbruch.
+        const hardBreak = / {2,}$|\\$/.test(raw);
+        if (!open) blocks.push((open = { type: 'p', lines: [] }));
+        open.lines.push(hardBreak ? `${line.replace(/\\$/, '')}\n` : line);
+      }
+    }
+    return blocks;
+  }
+
+  const paragraphHtml = (lines) => lines.map(inlineMarkdown).join(' ').replace(/\n ?/g, '<br>');
+
+  /** Ohne jede Überschrift wird der erste Absatz zum Titel, damit die Box erkennbar bleibt. */
+  function markdownHtml(text) {
+    const blocks = markdownBlocks(text);
+    if (blocks[0]?.type === 'p' && !blocks.some((block) => /^h/.test(block.type))) blocks[0].type = 'h1';
+    return blocks
+      .map(({ type, lines, start }) => {
+        if (type !== 'ul' && type !== 'ol') return `<${type}>${paragraphHtml(lines)}</${type}>`;
+        const from = type === 'ol' && start !== 1 ? ` start="${start}"` : '';
+        return `<${type}${from}>${lines.map((l) => `<li>${inlineMarkdown(l)}</li>`).join('')}</${type}>`;
+      })
+      .join('');
+  }
+
+  /** Dieselbe Beschreibung ohne Auszeichnungen, für die Etiketten ohne Markdown und die Boxliste. */
+  function plainText(text) {
+    const entities = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+    return markdownBlocks(text)
+      .flatMap(({ type, lines }) =>
+        type === 'ul' || type === 'ol' ? lines.map((l) => `• ${l}`) : [lines.join(' ').replace(/\n ?/g, '\n')],
+      )
+      .map((line) =>
+        inlineMarkdown(line)
+          .replace(/<[^>]+>/g, '')
+          .replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => entities[name]),
+      )
+      .join('\n')
+      .trim();
+  }
+
+  // ---------------------------------------------------------------------------
   // Druckdokument (Design B, Bildkatalog)
   // ---------------------------------------------------------------------------
 
   const PRINT_CSS = `
     * { box-sizing: border-box; }
     body { margin: 0; font-family: Arial, sans-serif; color: #111; background: white; }
-    .page { width: ${PAGE.width}mm; overflow: hidden; display: flex;
+    /* Der Seitenrand steckt in .page, weil das Einzelformat bis an den Blattrand reicht. */
+    .page { width: ${SHEET.width}mm; padding: 10mm 10mm 0; position: relative; overflow: hidden; display: flex;
             flex-direction: column; align-items: center; gap: ${GAP}mm; break-after: page; }
+    .page.solo { display: block; height: ${SHEET.height - 0.5}mm; padding: 0; }
     .page:last-child { break-after: auto; }
     .label-wrap { position: relative; padding: ${BLEED}mm; flex-shrink: 0; }
     .mark { position: absolute; background: #666; }
@@ -265,13 +410,35 @@
     .compact .caption { font-size: 7pt; }
     .compact .foot { font-size: 6pt; }
     .ruler-box { align-self: flex-start; margin-top: auto; font-size: 8pt; color: #555; }
+    .solo .ruler-box { position: absolute; right: 8mm; bottom: 10mm; width: 56mm; }
+    /* Einzelformat: Kopf 36 mm, Bilder 66 mm, dazwischen die Beschriftung (bei 210 mm Höhe 92 mm). */
+    .label.single { padding: 5mm; gap: 3mm; }
+    .single .head { height: 36mm; min-height: 36mm; align-items: center; overflow: hidden; }
+    .number { font-size: 130pt; font-weight: bold; line-height: 36mm; flex-shrink: 0; }
+    .single .name { font-size: 14pt; }
+    .single .qr { width: 30mm; height: 30mm; flex-basis: 30mm; }
+    .text { flex: 1; min-height: 0; overflow: hidden; border-top: .3mm solid #b5c5d1; padding-top: 2mm;
+            font-size: 24pt; line-height: 1.15; }
+    .text.wrap { overflow-wrap: anywhere; }
+    .text > * { margin: 0; }
+    .text > * + * { margin-top: .35em; }
+    .text h1 { font-size: 2.333em; line-height: 1.05; }
+    .text h2 { font-size: 1.667em; line-height: 1.1; }
+    .text h3 { font-size: 1.25em; }
+    .text h4, .text h5, .text h6 { font-size: 1em; }
+    .text ul, .text ol { padding-left: 1.2em; }
+    .photos { display: flex; gap: 4mm; flex-shrink: 0; }
+    .photos img { flex: 1; min-width: 0; height: 100%; object-fit: contain; }
+    .cutmark { position: absolute; background: #666; }
+    .cutmark.v { width: .2mm; height: 5mm; }
+    .cutmark.h { width: 5mm; height: .2mm; }
     .ruler { width: 50mm; height: 2mm; border: .3mm solid #333; border-bottom: 0; margin-top: 1mm; }
-    @page { size: A4 landscape; margin: 10mm; }
+    @page { size: A4 landscape; margin: 0; }
     @media screen {
       html { zoom: .6; background: #d9dee5; }
       body { background: transparent; padding: 12mm 0; }
       /* Feste Höhe nur in der Vorschau: beim Drucken erzeugt sie in Firefox ein zweites Blatt. */
-      .page { height: ${PAGE.height}mm; background: white; margin: 0 auto 24mm; box-shadow: 0 0 0 10mm white; }
+      .page, .page.solo { height: ${SHEET.height}mm; background: white; margin: 0 auto 12mm; }
     }
     * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   `;
@@ -303,6 +470,7 @@
    */
   function labelHtml(label, data) {
     const { box, width, height } = label;
+    const description = plainText(box.description);
     const tiles = data.tiles
       .slice(0, isCompact(height) ? 3 : 4)
       .map(
@@ -321,11 +489,57 @@
           </div>
           <img class="qr" src="${escapeHtml(data.qr)}" alt="QR-Code">
         </div>
-        ${box.description ? `<div class="description">${escapeHtml(box.description)}</div>` : ''}
+        ${description ? `<div class="description">${escapeHtml(description)}</div>` : ''}
         ${tiles ? `<div class="film">${tiles}</div>` : ''}
         ${data.more > 0 ? `<div class="foot">+ ${data.more} weitere</div>` : ''}
       </article>
     </div>`;
+  }
+
+  /** Schnittzeichen dort, wo geschnitten wird; der Blattrand ist schon der Etikettenrand. */
+  function singleMarksHtml(width, height) {
+    const mark = (direction, left, top) => `<i class="cutmark ${direction}" style="left:${left}mm;top:${top}mm"></i>`;
+    const marks = [mark('v', width - 0.1, 4), mark('v', width - 0.1, SHEET.height - 9)];
+    if (height < SHEET.height) marks.push(mark('h', 4, height - 0.1), mark('h', width - 9, height - 0.1));
+    return marks.join('');
+  }
+
+  /**
+   * Grosse Boxnummer, Beschriftung aus der Beschreibung und ein bis zwei Bilder.
+   * data: { path: string[], qr: url, images: url[] }
+   */
+  function singleLabelHtml(label, data) {
+    const { box, width, height } = label;
+    const number = box.name.split('_')[1];
+    const text = markdownHtml(box.description);
+    const photos = data.images.map((src) => `<img src="${escapeHtml(src)}" alt="">`).join('');
+    return `${singleMarksHtml(width, height)}
+      <article class="label single" data-box="${escapeHtml(box.name)}" style="width:${width}mm;height:${height}mm">
+        <div class="head">
+          <div class="number">${escapeHtml(number)}</div>
+          <div class="identity">
+            <div class="eyebrow">BOX · ${box.size} · ${PROFILES[box.size].litres} L</div>
+            <div class="name">${escapeHtml(box.name)}</div>
+            <div class="path">${data.path.map(escapeHtml).join(' → ')}</div>
+          </div>
+          <img class="qr" src="${escapeHtml(data.qr)}" alt="QR-Code">
+        </div>
+        <div class="text">${text}</div>
+        ${photos ? `<div class="photos" style="height:${Math.round((height * 660) / 210) / 10}mm">${photos}</div>` : ''}
+      </article>`;
+  }
+
+  /** Verkleinert die Beschriftung, bis sie Platz hat; liefert einen Warnhinweis, wenn das nicht reicht. */
+  function fitTexts(doc) {
+    const cut = new Set();
+    for (const text of doc.querySelectorAll('.label.single .text')) {
+      const overflows = () => text.scrollHeight > text.clientHeight + 1 || text.scrollWidth > text.clientWidth + 1;
+      for (let size = 23; size >= 14 && overflows(); size--) text.style.fontSize = `${size}pt`;
+      // Erst wenn auch die kleinste Schrift nicht reicht, lange Wörter trennen.
+      if (text.scrollWidth > text.clientWidth + 1) text.classList.add('wrap');
+      if (overflows()) cut.add(text.closest('.label').dataset.box);
+    }
+    return cut.size ? `Achtung: Beschriftung gekürzt bei ${[...cut].join(', ')}.` : '';
   }
 
   function documentHtml(pages, dataByBox, withRuler) {
@@ -333,10 +547,14 @@
       ? '<div class="ruler-box">Kontrolllinie: genau 50 mm bei Druck mit 100 %.<div class="ruler"></div></div>'
       : '';
     const body = pages
-      .map(
-        (labels) =>
-          `<section class="page">${labels.map((l) => labelHtml(l, dataByBox.get(l.box.id))).join('')}${ruler}</section>`,
-      )
+      .map((labels) => {
+        const solo = labels[0].side === 'single';
+        const render = solo ? singleLabelHtml : labelHtml;
+        const content = labels.map((l) => render(l, dataByBox.get(l.box.id))).join('');
+        // Neben einem sehr breiten Einzeletikett hat die Kontrolllinie keinen Platz.
+        const line = solo && labels[0].width > 230 ? '' : ruler;
+        return `<section class="page${solo ? ' solo' : ''}">${content}${line}</section>`;
+      })
       .join('');
     return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Etiketten</title><style>${PRINT_CSS}</style></head><body>${body}</body></html>`;
   }
@@ -432,6 +650,12 @@
     dimensions,
     tileLimit,
     selectTiles,
+    chooseImages,
+    photosOf,
+    markdownHtml,
+    plainText,
+    fitTexts,
+    sidesOf,
     expandLabels,
     testLabels,
     paginate,
@@ -506,6 +730,13 @@
     return canvas.toDataURL('image/jpeg', 0.9);
   }
 
+  async function measure(src) {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    return { src, width: image.naturalWidth, height: image.naturalHeight };
+  }
+
   /** Merkt sich Anfragen, solange der Dialog offen ist; Fehlschläge werden wiederholt. */
   function createRepository() {
     const cache = new Map();
@@ -574,7 +805,7 @@
   const saveState = (state) => localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 
   const addToQueue = (state, boxId) => {
-    state.queue[boxId] ||= { short: 1, long: 1, picks: null };
+    state.queue[boxId] ||= { short: 1, long: 1, count: SINGLE_COPIES, picks: null };
   };
   const addItem = (state, itemId) => {
     state.items[itemId] ||= 1;
@@ -615,6 +846,7 @@
     .pictures { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
     .pictures button { padding: 3px; display: flex; flex-direction: column; font-size: 11px;
                        border-width: 2px; border-color: #ccd4dd; color: #17202a; overflow: hidden; }
+    .pictures .note { grid-column: 1 / -1; }
     .pictures button.selected { border-color: #174e75; background: #d8e8f4; }
     .pictures img { width: 100%; height: 64px; object-fit: contain; }
     .pictures span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
@@ -663,7 +895,7 @@
             else delete state.queue[box.id];
             changed();
           };
-          return el('label', {}, check, el('span', { textContent: box.name }), el('span', { textContent: box.description }));
+          return el('label', {}, check, el('span', { textContent: box.name }), el('span', { textContent: plainText(box.description) }));
         }),
       );
       boxList.scrollTop = scroll;
@@ -685,10 +917,13 @@
         const entry = state.queue[box.id];
         if (!entry) return;
         const limit = tileLimit(box.size, state.dimensions);
-        const selected = selectTiles(items, entry.picks, limit).map((item) => item.id);
+        // Einzelformat ohne eigene Auswahl: Fotos am Lagerplatz gehen vor.
+        const ownPhotos =
+          PROFILES[box.size].single && !entry.picks && photosOf(await repository.entity(box.id)).length > 0;
+        const selected = ownPhotos ? [] : selectTiles(items, entry.picks, limit).map((item) => item.id);
         const candidates = items.filter((item) => item.imageId || item.thumbnailId);
         if (!candidates.length) {
-          container.replaceChildren('Keine Fotos in dieser Box.');
+          container.replaceChildren(ownPhotos ? 'Fotos am Lagerplatz werden verwendet.' : 'Keine Fotos in dieser Box.');
           return;
         }
         const tiles = await Promise.all(
@@ -708,7 +943,13 @@
             return button;
           }),
         );
-        container.replaceChildren(...tiles);
+        const note = ownPhotos
+          ? el('div', {
+              className: 'note',
+              textContent: 'Fotos am Lagerplatz werden verwendet. Hier wählen, um Gegenstände zu zeigen.',
+            })
+          : null;
+        container.replaceChildren(...(note ? [note] : []), ...tiles);
       } catch (error) {
         showError(error);
       }
@@ -743,8 +984,9 @@
           el(
             'div',
             { className: 'row' },
-            copiesInput(box, 'short', 'kurz'),
-            copiesInput(box, 'long', 'lang'),
+            ...(PROFILES[box.size].single
+              ? [copiesInput(box, 'count', 'Anzahl')]
+              : [copiesInput(box, 'short', 'kurz'), copiesInput(box, 'long', 'lang')]),
             toggle,
             state.queue[box.id].picks ? auto : null,
           ),
@@ -761,7 +1003,7 @@
         ...['', 'kurz B × H', 'lang B × H'].map((text) => el('th', { textContent: text })),
       );
       const rows = Object.keys(PROFILES).map((size) => {
-        const cells = ['short', 'long'].map((side) => {
+        const cells = sidesOf(size).map((side) => {
           const current = dimensions(size, side, state.dimensions);
           const inputs = current.map((value, index) => {
             const input = el('input', { type: 'number', value });
@@ -775,14 +1017,44 @@
             };
             return input;
           });
-          return el('td', {}, inputs[0], ' × ', inputs[1]);
+          return el('td', { colSpan: side === 'single' ? 2 : 1 }, inputs[0], ' × ', inputs[1]);
         });
         return el('tr', {}, el('th', { textContent: size }), ...cells);
       });
       sizeTable.replaceChildren(header, ...rows);
     }
 
+    /** Bilder fürs Einzelformat: eigene Auswahl, sonst Fotos am Lagerplatz, sonst erste Gegenstände. */
+    async function singleImages(box) {
+      const { picks } = state.queue[box.id];
+      const own = picks ? [] : photosOf(await repository.entity(box.id)).map((photo) => [box.id, photo]);
+      let sources = own;
+      if (!own.length) {
+        // Ohne Auswahl einige mehr ansehen, falls nach einem Hochformat erst später ein zweites folgt.
+        sources = selectTiles(await repository.items(box.id), picks, picks ? SINGLE_IMAGES : 4).map((item) => [
+          item.id,
+          { id: item.imageId || item.thumbnailId, thumbnailId: item.thumbnailId || null },
+        ]);
+      }
+      const loaded = [];
+      let chosen = [];
+      for (const [entityId, photo] of sources.slice(0, 4)) {
+        loaded.push(await measure(await repository.photo(entityId, photo)));
+        chosen = chooseImages(loaded);
+        if (chosen.length === SINGLE_IMAGES || chosen[0].width > chosen[0].height) break;
+      }
+      return chosen.map((image) => image.src);
+    }
+
     async function labelData(box) {
+      if (PROFILES[box.size].single) {
+        const [path, qr, images] = await Promise.all([
+          repository.path(box.id),
+          repository.qr(`/location/${box.id}`),
+          singleImages(box),
+        ]);
+        return { path, qr, images };
+      }
       const [items, path, qr] = await Promise.all([
         repository.items(box.id),
         repository.path(box.id),
@@ -890,6 +1162,7 @@
           summary: `${labels.length} Etikett(en) auf ${pages.length} Seite(n). Druck: A4 quer, 100 %, ohne Kopf- und Fusszeilen.`,
         };
       },
+      fit: fitTexts,
     };
   }
 
