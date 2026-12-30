@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Qualitätsprüfung für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      0.10.0
+// @version      0.11.0
 // @description  Listet Artikel mit fehlenden oder widersprüchlichen Tags und typischen KI-Fehlern im Text.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -14,8 +14,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '0.10.0';
-  const STAND = '30.12.2026 22:36';
+  const VERSION = '0.11.0';
+  const STAND = '30.12.2026 22:48';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -304,6 +304,7 @@
     .row button, .row select { font: inherit; padding: 3px 8px; border: 1px solid #888; border-radius: 12px; background: #fff; }
     .row .chip { background: #e4e4e7; border-color: #e4e4e7; }
     .row span { color: #9a3412; min-width: 70px; }
+    .row.place { margin-bottom: 14px; }
     .done { color: #166534; }
     .location { font-size: 12px; color: #555; margin: 2px 0; }
     .error { color: #b91c1c; font-weight: 600; }
@@ -583,23 +584,34 @@
         chip.onclick = () => change({ remove: name });
         return chip;
       });
-      // Je fehlendem Bereich die passenden Tags zum Anklicken; bei vielen als Auswahlliste.
-      const suggestions = funde
-        .filter((f) => f.bereiche || f.eigenschaften)
-        .map((f) => {
-          const options = free.filter((tag) =>
-            f.bereiche ? f.bereiche.includes(bereich(tag.name)) : f.eigenschaften.includes(eigenschaft(tag.name)),
-          );
-          const label = !f.bereiche ? 'Lagerplatz' : f.bereiche.length > 2 ? 'Art' : f.bereiche.join(' / ');
-          if (options.length > 16) return el('div', { className: 'row' }, el('span', { textContent: label }), choose('wählen …', options, add));
-          const buttons = options.map((tag) => {
-            const short = f.bereiche?.length === 1 ? tag.name.slice(tag.name.indexOf('_') + 1) : tag.name;
-            const button = el('button', { textContent: short, title: `${tag.name} hinzufügen` });
-            button.onclick = () => add(tag);
-            return button;
-          });
-          return el('div', { className: 'row' }, el('span', { textContent: label }), ...buttons);
-        });
+      // Zum Lagerplatz passende Tags zuerst, danach je fehlendem Bereich eine eigene Zeile mit den übrigen.
+      const row = (label, ...children) => el('div', { className: 'row' }, el('span', { textContent: label }), ...children);
+      const tagButton = (tag, text) => {
+        const button = el('button', { textContent: text, title: `${tag.name} hinzufügen` });
+        button.onclick = () => add(tag);
+        return button;
+      };
+      const eigenschaften = funde.flatMap((f) => f.eigenschaften || []);
+      const passend = free.filter((tag) => eigenschaften.includes(eigenschaft(tag.name)));
+      const suggestions = [];
+      if (passend.length) {
+        const place = row('Lagerplatz', ...passend.map((tag) => tagButton(tag, tag.name)));
+        place.classList.add('place');
+        suggestions.push(place);
+      }
+      for (const { bereiche } of funde.filter((f) => f.bereiche)) {
+        const options = free.filter((tag) => bereiche.includes(bereich(tag.name)) && !passend.includes(tag));
+        // Fehlt die ganze Artikelart, sind es zu viele für Knöpfe.
+        if (bereiche.length > 2) suggestions.push(row('Art', choose('wählen …', options, add)));
+        else {
+          for (const name of bereiche) {
+            const buttons = options
+              .filter((tag) => bereich(tag.name) === name)
+              .map((tag) => tagButton(tag, eigenschaft(tag.name)));
+            if (buttons.length) suggestions.push(row(name, ...buttons));
+          }
+        }
+      }
 
       // Marker für offene Arbeit sind auf jeder Karte mit einem Klick erreichbar; entfernt werden sie mit ×.
       const markers = free
