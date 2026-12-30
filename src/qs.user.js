@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Qualitätsprüfung für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      0.4.0
+// @version      0.4.1
 // @description  Listet Artikel mit fehlenden oder widersprüchlichen Tags und typischen KI-Fehlern im Text.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -14,8 +14,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '0.4.0';
-  const STAND = '30.12.2026 21:24';
+  const VERSION = '0.4.1';
+  const STAND = '30.12.2026 21:26';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -368,7 +368,7 @@
 
       body.append(
         // Neuer Tab, damit die Liste beim Korrigieren stehen bleibt.
-        el('h2', {}, el('a', { href: `/item/${item.id}`, target: '_blank', rel: 'noopener', textContent: item.name })),
+        el('h2', {}, el('a', { href: `/item/${item.id}/edit`, target: '_blank', rel: 'noopener', textContent: item.name })),
         el('div', { className: 'row' }, ...chips, choose('+ Tag', free, add)),
         el('p', { textContent: item.description }),
         funde.length
