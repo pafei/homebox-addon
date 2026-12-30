@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Qualitätsprüfung für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      0.8.0
+// @version      0.9.0
 // @description  Listet Artikel mit fehlenden oder widersprüchlichen Tags und typischen KI-Fehlern im Text.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -14,14 +14,17 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '0.8.0';
-  const STAND = '30.12.2026 22:21';
+  const VERSION = '0.9.0';
+  const STAND = '30.12.2026 22:25';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
   // ---------------------------------------------------------------------------
 
   const bereich = (tag) => tag.split('_')[0];
+
+  /** Artikel mit gleichem Schlüssel gelten als gleich benannt. */
+  const nameKey = (item) => item.name.trim().toLowerCase();
 
   function checkTags(tags, regeln) {
     const funde = [];
@@ -121,8 +124,7 @@
    */
   function check(items, regeln) {
     const names = new Map();
-    const key = (item) => item.name.trim().toLowerCase();
-    for (const item of items) names.set(key(item), (names.get(key(item)) || 0) + 1);
+    for (const item of items) names.set(nameKey(item), (names.get(nameKey(item)) || 0) + 1);
     return items
       .map((item) => {
         const funde = [
@@ -132,7 +134,7 @@
         ];
         if (!item.hasPhoto) funde.push({ art: 'Fehlt', text: 'Kein Foto' });
         if (!item.hasLocation) funde.push({ art: 'Fehlt', text: 'Kein Lagerort' });
-        if (names.get(key(item)) > 1) funde.push({ art: 'Doppelt', text: `Name kommt ${names.get(key(item))}× vor` });
+        if (names.get(nameKey(item)) > 1) funde.push({ art: 'Doppelt', text: `Name kommt ${names.get(nameKey(item))}× vor` });
         return { item, funde };
       })
       .filter((result) => result.funde.length)
@@ -153,6 +155,7 @@
   /**
    * Die Zeilen der Liste. art: '' alle mit Funden, ALLE_ARTIKEL auch die ohne (in der Reihenfolge von
    * items), sonst nur diese Fundart. besitzer: Tag-Name oder ''.
+   * Gleich benannte Artikel folgen direkt aufeinander (twin), auch wenn der Filter sie sonst ausblendet.
    */
   function selectRows(items, results, art, besitzer) {
     let rows = results;
@@ -162,7 +165,22 @@
     } else if (art) {
       rows = results.filter((r) => r.funde.some((f) => f.art === art));
     }
-    return besitzer ? rows.filter((r) => r.item.tags.includes(besitzer)) : rows;
+    if (besitzer) rows = rows.filter((r) => r.item.tags.includes(besitzer));
+
+    const seen = new Set();
+    const grouped = [];
+    for (const row of rows) {
+      if (seen.has(row.item)) continue;
+      seen.add(row.item);
+      grouped.push(row);
+      if (!row.funde.some((f) => f.art === 'Doppelt')) continue;
+      for (const other of results) {
+        if (seen.has(other.item) || nameKey(other.item) !== nameKey(row.item)) continue;
+        seen.add(other.item);
+        grouped.push({ ...other, twin: true });
+      }
+    }
+    return grouped;
   }
 
   /** Artikel aus der Listenantwort der API. */
@@ -261,6 +279,7 @@
     .editor textarea { min-height: 110px; resize: vertical; }
     .editor button { margin: 4px 6px 0 0; padding: 4px 10px; }
     article > div { flex: 1; min-width: 0; }
+    article.twin { margin-left: auto; max-width: 1360px; margin-top: -4px; border-left: 4px solid #9a3412; }
     article h2 { font-size: 15px; margin: 0 0 4px; }
     article p { margin: 4px 0; white-space: pre-wrap; }
     ul { margin: 6px 0; padding-left: 18px; color: #9a3412; }
@@ -410,6 +429,7 @@
     let mitEszett = [];
     let items = [];
     let tags = [];
+    const cards = new Map();
     const images = [];
     const observer = new IntersectionObserver((entries) => {
       for (const { isIntersecting, target } of entries) {
@@ -438,6 +458,17 @@
       eszett.textContent = `ß → ss (${mitEszett.length})`;
     };
 
+    /** Zeichnet den Inhalt einer Karte neu; offene Eingaben samt Text bleiben, ausser der erledigten. */
+    const refresh = (item, finished) => {
+      const body = cards.get(item)?.lastElementChild;
+      if (!body) return;
+      const next = content(item, active().find((r) => r.item === item)?.funde || []);
+      for (const editor of body.querySelectorAll('.editor')) {
+        if (editor !== finished) next.querySelector(`[data-field="${editor.dataset.field}"]`).replaceWith(editor);
+      }
+      body.replaceWith(next);
+    };
+
     /** Speichert eine Änderung und erneuert nur diese Karte, damit die Liste nicht springt. */
     const save = async (item, body, update, finished) => {
       const controls = [...body.querySelectorAll('button, select, input, textarea')];
@@ -446,19 +477,21 @@
         // Erst jetzt lesen, damit zwischenzeitliche Änderungen nicht überschrieben werden.
         const entity = await (await request(`/entities/${item.id}`)).json();
         const saved = await (await request(`/entities/${item.id}`, update(entity))).json();
+        const before = nameKey(item);
         Object.assign(item, {
           name: saved.name,
           description: saved.description,
           tags: saved.tags.map((tag) => tag.name),
         });
         results = check(items, regeln);
-        const next = content(item, active().find((r) => r.item === item)?.funde || []);
         controls.forEach((control) => (control.disabled = false));
-        // Noch offene Eingaben samt Text in die neue Karte übernehmen.
-        for (const editor of body.querySelectorAll('.editor')) {
-          if (editor !== finished) next.querySelector(`[data-field="${editor.dataset.field}"]`).replaceWith(editor);
+        refresh(item, finished);
+        // Nach einer Umbenennung stimmt auch bei den bisher und neu gleichnamigen die Meldung nicht mehr.
+        if (before !== nameKey(item)) {
+          for (const other of items) {
+            if (other !== item && [before, nameKey(item)].includes(nameKey(other))) refresh(other);
+          }
         }
-        body.replaceWith(next);
         updateEszett();
         count(list.children.length);
       } catch (error) {
@@ -572,7 +605,7 @@
       return body;
     };
 
-    const card = ({ item, funde }) => {
+    const card = ({ item, funde, twin }) => {
       const img = el('img', { alt: item.thumbnail ? '' : 'kein Foto' });
       if (item.thumbnail) {
         Object.assign(img.dataset, { id: item.id, attachment: item.thumbnail });
@@ -581,7 +614,9 @@
         img.onclick = () => openViewer(root, item);
         img.onkeydown = (event) => event.key === 'Enter' && openViewer(root, item);
       }
-      return el('article', {}, img, content(item, funde));
+      const article = el('article', { className: twin ? 'twin' : '' }, img, content(item, funde));
+      cards.set(item, article);
+      return article;
     };
 
     const show = () => {
@@ -596,6 +631,7 @@
       filter.value = chosen === ALLE_ARTIKEL || arten.includes(chosen) ? chosen : '';
       const shown = selectRows(items, active(), filter.value, ownerFilter.value);
       count(shown.length);
+      cards.clear();
       list.replaceChildren(...shown.map(card));
     };
 

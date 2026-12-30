@@ -148,3 +148,14 @@ test('Filter nach Fundart und Besitzer, auf Wunsch mit fehlerfreien Artikeln', (
   assert.deepEqual(ids('', 'BesitzerXXX_zu_bestimmen'), ['offen']);
   assert.deepEqual(ids('Text', ''), []);
 });
+
+test('gleich benannte Artikel stehen untereinander, auch gegen den Filter', () => {
+  const a = item({ id: 'a', name: 'Body', tags: [] });
+  const b = item({ id: 'b', name: 'Zelt', tags: [] });
+  const c = item({ id: 'c', name: 'body ' });
+  const items = [a, b, c];
+  const results = check(items, regeln);
+  const rows = (besitzer) => selectRows(items, results, '', besitzer).map((r) => [r.item.id, Boolean(r.twin)]);
+  assert.deepEqual(rows(''), [['a', false], ['c', true], ['b', false]]);
+  assert.deepEqual(rows('Besitzer_Marcel'), [['c', false], ['a', true]]);
+});
