@@ -3,10 +3,11 @@
 ## Qualitätsprüfung (in Entwicklung)
 
 Der Knopf **Prüfen** listet Artikel mit fehlenden oder widersprüchlichen Tags, typischen KI-Fehlern im
-Text, ohne Foto oder Lagerort und mit doppelten Namen. Er ändert nichts. Vorerst läuft er nur lokal,
-der Server liefert ihn noch nicht aus.
+Text, ohne Foto oder Lagerort und mit doppelten Namen. **ß → ss** ersetzt nach Rückfrage das «ß» in
+Name und Beschreibung; sonst ändert die Prüfung nichts. Vorerst läuft sie nur lokal, der Server
+liefert sie noch nicht aus.
 
-**Regeln ändern:** [`src/samla-qs-regeln.js`](src/samla-qs-regeln.js).
+**Regeln ändern:** [`src/qs-regeln.js`](src/qs-regeln.js).
 
 **Regeln ausprobieren:** in Homebox die Sammlung exportieren, die ZIP-Datei nach `tmp/` entpacken
 (wird nicht eingecheckt), dann:
@@ -17,8 +18,9 @@ npm run qs -- tmp/backupdata bügel      # nur Funde mit diesem Wort, samt Besch
 ```
 
 **Im Browser mit den echten Daten:** In Tampermonkey den Inhalt von
-[`dev/samla-qs-lokal.user.js`](dev/samla-qs-lokal.user.js) als neues Skript speichern und in den Details
-der Erweiterung **„Zugriff auf Datei-URLs zulassen“** einschalten. Danach genügt: Datei speichern,
+[`dev/qs-lokal.user.js`](dev/qs-lokal.user.js) als neues Skript speichern und in den Details
+der Erweiterung (`chrome://extensions` → Tampermonkey → **Details**) **„Zugriff auf Datei-URLs zulassen“**
+einschalten. Danach genügt: Datei speichern,
 Homebox neu laden.
 
 ## SAMLA-Etiketten

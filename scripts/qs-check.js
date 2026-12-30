@@ -5,8 +5,8 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const regeln = require('../src/samla-qs-regeln.js');
-const { check } = require('../src/samla-qs.user.js');
+const regeln = require('../src/qs-regeln.js');
+const { check } = require('../src/qs.user.js');
 
 const [folder, search] = process.argv.slice(2);
 if (!folder) {

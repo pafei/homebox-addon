@@ -1,5 +1,5 @@
 /*
- * Prüfregeln für die Qualitätskontrolle. Hier anpassen, die Prüflogik steht in samla-qs.user.js.
+ * Prüfregeln für die Qualitätskontrolle. Hier anpassen, die Prüflogik steht in qs.user.js.
  * Ausprobieren: npm run qs -- <Ordner mit entpacktem Homebox-Export>
  *
  * Muster sind reguläre Ausdrücke, Gross-/Kleinschreibung ist egal. Geprüft werden Name und Beschreibung.
@@ -79,5 +79,5 @@
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = regeln;
-  else globalThis.samlaQsRegeln = regeln;
+  else globalThis.homeboxQsRegeln = regeln;
 })();

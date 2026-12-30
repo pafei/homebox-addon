@@ -2,8 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const regeln = require('../src/samla-qs-regeln.js');
-const { check, fromApi } = require('../src/samla-qs.user.js');
+const regeln = require('../src/qs-regeln.js');
+const { check, fromApi, eszettUpdate } = require('../src/qs.user.js');
 
 const item = (over = {}) => ({
   id: '1',
@@ -79,4 +79,14 @@ test('API-Antwort wird übersetzt', () => {
   assert.deepEqual(result.tags, ['Farbe_Rot']);
   assert.equal(result.hasLocation, true);
   assert.equal(result.hasPhoto, false);
+});
+
+test('ß ersetzen ändert nur Name und Beschreibung und behält alle Verknüpfungen', () => {
+  const entity = {
+    id: 'a', name: 'Grosse Maße', description: 'weiß, groß', notes: 'Fuß', locationId: 'l',
+    parent: { id: 'p' }, entityType: { id: 't' }, tags: [{ id: 'x' }], fields: [{ id: 'f' }],
+  };
+  assert.deepEqual(eszettUpdate(entity), {
+    ...entity, name: 'Grosse Masse', description: 'weiss, gross', parentId: 'p', entityTypeId: 't', tagIds: ['x'],
+  });
 });

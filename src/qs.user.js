@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         SAMLA-Qualitätsprüfung für Homebox
+// @name         Qualitätsprüfung für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      0.1.0
+// @version      0.2.0
 // @description  Listet Artikel mit fehlenden oder widersprüchlichen Tags und typischen KI-Fehlern im Text.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -9,13 +9,13 @@
 // @run-at       document-idle
 // ==/UserScript==
 
-// Nur lesend: das Skript ändert nichts in Homebox.
+// Schreibt nur, wenn man «ß → ss» bestätigt, und ändert dabei nur Name und Beschreibung.
 (function () {
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '0.1.0';
-  const STAND = '30.12.2026 21:00';
+  const VERSION = '0.2.0';
+  const STAND = '30.12.2026 21:30';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -147,8 +147,24 @@
     thumbnail: entity.thumbnailId || entity.imageId || null,
   });
 
+  const ersetzeEszett = (text) => (text || '').replace(/ß/g, 'ss').replace(/ẞ/g, 'SS');
+  const hatEszett = (item) => /[ßẞ]/.test(`${item.name}${item.description || ''}`);
+
+  /**
+   * Homebox ersetzt beim Speichern den ganzen Artikel. Darum alle Felder der Einzelansicht zurückgeben;
+   * Ort, Typ und Tags erwartet Homebox dabei als IDs. locationId liefert Homebox nur bei eigenem Lagerort.
+   */
+  const eszettUpdate = (entity) => ({
+    ...entity,
+    name: ersetzeEszett(entity.name),
+    description: ersetzeEszett(entity.description),
+    parentId: entity.parent?.id || null,
+    entityTypeId: entity.entityType?.id || null,
+    tagIds: (entity.tags || []).map((tag) => tag.id),
+  });
+
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { check, fromApi };
+    module.exports = { check, fromApi, hatEszett, eszettUpdate };
     return;
   }
 
@@ -179,8 +195,8 @@
     return node;
   };
 
-  /** Lesender Zugriff auf Homebox, mit der in der Oberfläche gewählten Sammlung. */
-  async function request(path) {
+  /** Zugriff auf Homebox, mit der in der Oberfläche gewählten Sammlung. */
+  async function request(path, body) {
     let tenant = null;
     try {
       tenant = JSON.parse(localStorage.getItem('homebox/preferences/location'))?.collectionId || null;
@@ -189,7 +205,9 @@
     }
     const response = await fetch(`/api/v1${path}`, {
       credentials: 'same-origin',
-      headers: tenant ? { 'X-Tenant': tenant } : {},
+      method: body ? 'PUT' : 'GET',
+      headers: { ...(tenant && { 'X-Tenant': tenant }), ...(body && { 'Content-Type': 'application/json' }) },
+      body: body && JSON.stringify(body),
     });
     if (response.status === 401) throw new Error('Bitte zuerst in Homebox anmelden.');
     if (!response.ok) throw new Error(`Homebox antwortet mit Fehler ${response.status}.`);
@@ -202,6 +220,7 @@
     const filter = el('select');
     const reload = el('button', { textContent: 'Neu prüfen' });
     const closeButton = el('button', { textContent: 'Schliessen' });
+    const eszett = el('button', { hidden: true });
     const panel = el(
       'div',
       { className: 'panel' },
@@ -209,9 +228,10 @@
         'header',
         {},
         el('h1', { textContent: 'Qualitätsprüfung' }),
-        el('small', { textContent: `${VERSION} (${STAND}), nur lesend` }),
+        el('small', { textContent: `${VERSION} (${STAND})` }),
         el('span', { className: 'spacer' }),
         filter,
+        eszett,
         reload,
         closeButton,
       ),
@@ -222,6 +242,7 @@
 
     let results = [];
     let total = 0;
+    let mitEszett = [];
     const images = [];
     const observer = new IntersectionObserver((entries) => {
       for (const { isIntersecting, target } of entries) {
@@ -274,6 +295,9 @@
       try {
         const { items } = await (await request('/entities?isLocation=false&orderBy=name')).json();
         total = items.length;
+        mitEszett = items.filter(hatEszett);
+        eszett.hidden = !mitEszett.length;
+        eszett.textContent = `ß → ss (${mitEszett.length})`;
         results = check(items.map(fromApi), regeln);
         const chosen = filter.value;
         const arten = [...new Set(results.flatMap((r) => r.funde.map((f) => f.art)))].sort();
@@ -290,6 +314,26 @@
       }
     };
 
+    eszett.onclick = async () => {
+      const namen = mitEszett.slice(0, 15).map((item) => `• ${item.name}`);
+      if (mitEszett.length > namen.length) namen.push(`… und ${mitEszett.length - namen.length} weitere`);
+      if (!confirm(`In ${mitEszett.length} Artikeln «ß» durch «ss» ersetzen (Name und Beschreibung)?\n\n${namen.join('\n')}`)) return;
+      for (const button of [eszett, reload, closeButton]) button.disabled = true;
+      const fehler = [];
+      for (const [index, { id, name }] of mitEszett.entries()) {
+        status.textContent = `Ersetze ${index + 1} von ${mitEszett.length} …`;
+        try {
+          // Erst jetzt lesen, damit zwischenzeitliche Änderungen nicht überschrieben werden.
+          const entity = await (await request(`/entities/${id}`)).json();
+          await request(`/entities/${id}`, eszettUpdate(entity));
+        } catch (error) {
+          fehler.push(`${name}: ${error.message}`);
+        }
+      }
+      for (const button of [eszett, reload, closeButton]) button.disabled = false;
+      await load();
+      if (fehler.length) alert(`Nicht geändert:\n${fehler.join('\n')}`);
+    };
     filter.onchange = show;
     reload.onclick = load;
     closeButton.onclick = () => {
@@ -303,13 +347,13 @@
 
   function start() {
     // Vom Server eingebunden und zusätzlich in Tampermonkey: nur einmal starten.
-    if (document.getElementById('samla-qs')) return;
-    const regeln = globalThis.samlaQsRegeln;
+    if (document.getElementById('homebox-qs')) return;
+    const regeln = globalThis.homeboxQsRegeln;
     if (!regeln) {
-      console.error('SAMLA-Qualitätsprüfung: samla-qs-regeln.js ist nicht geladen.');
+      console.error('Qualitätsprüfung: qs-regeln.js ist nicht geladen.');
       return;
     }
-    const host = el('div', { id: 'samla-qs' });
+    const host = el('div', { id: 'homebox-qs' });
     const root = host.attachShadow({ mode: 'open' });
     for (const type of ['keydown', 'keyup', 'keypress']) host.addEventListener(type, (e) => e.stopPropagation());
     const open = el('button', { textContent: 'Prüfen' });
