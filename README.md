@@ -17,11 +17,14 @@ npm run qs -- tmp/backupdata            # alle Funde mit Zusammenfassung
 npm run qs -- tmp/backupdata bügel      # nur Funde mit diesem Wort, samt Beschreibung
 ```
 
-**Im Browser mit den echten Daten:** In Tampermonkey den Inhalt von
-[`dev/qs-lokal.user.js`](dev/qs-lokal.user.js) als neues Skript speichern und in den Details
-der Erweiterung (`chrome://extensions` → Tampermonkey → **Details**) **„Zugriff auf Datei-URLs zulassen“**
-einschalten. Danach genügt: Datei speichern,
-Homebox neu laden.
+**Im Browser mit den echten Daten** (LibreWolf, Firefox, Chrome):
+
+1. `npm run dev` starten und laufen lassen.
+2. http://127.0.0.1:8377/qs-lokal.user.js öffnen und in Tampermonkey installieren.
+3. In Tampermonkey unter **Einstellungen** den Konfigurationsmodus auf **Fortgeschritten** stellen und bei
+   **Externals → Aktualisierungsintervall** **Immer** wählen.
+
+Danach: Datei speichern, Homebox neu laden (allenfalls zweimal).
 
 ## SAMLA-Etiketten
 

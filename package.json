@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "test": "node --test",
-    "qs": "node scripts/qs-check.js"
+    "qs": "node scripts/qs-check.js",
+    "dev": "node scripts/dev-server.js"
   }
 }
