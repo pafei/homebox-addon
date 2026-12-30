@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const regeln = require('../src/qs-regeln.js');
-const { check, fromApi, eszettUpdate } = require('../src/qs.user.js');
+const { check, ohneBesitzer, fromApi, eszettUpdate } = require('../src/qs.user.js');
 
 const item = (over = {}) => ({
   id: '1',
@@ -89,4 +89,11 @@ test('ß ersetzen ändert nur Name und Beschreibung und behält alle Verknüpfun
   assert.deepEqual(eszettUpdate(entity), {
     ...entity, name: 'Grosse Masse', description: 'weiss, gross', parentId: 'p', entityTypeId: 't', tagIds: ['x'],
   });
+});
+
+test('Besitzer-Warnungen lassen sich ausblenden, Widersprüche bleiben', () => {
+  const offen = item({ tags: ['BesitzerXXX_zu_bestimmen', 'Acc_Brille', 'Farbe_Schwarz'] });
+  assert.deepEqual(ohneBesitzer(check([offen], regeln)), []);
+  const doppelt = item({ tags: ['Besitzer_Marcel', 'Besitzer_Patrick', 'Acc_Brille', 'Farbe_Schwarz'] });
+  assert.equal(ohneBesitzer(check([doppelt], regeln))[0].funde[0].art, 'Widerspruch');
 });

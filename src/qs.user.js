@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Qualitätsprüfung für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      0.2.0
+// @version      0.3.0
 // @description  Listet Artikel mit fehlenden oder widersprüchlichen Tags und typischen KI-Fehlern im Text.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -14,8 +14,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '0.2.0';
-  const STAND = '30.12.2026 21:30';
+  const VERSION = '0.3.0';
+  const STAND = '30.12.2026 21:16';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -136,6 +136,15 @@
       .sort((a, b) => b.funde.length - a.funde.length || a.item.name.localeCompare(b.item.name, 'de'));
   }
 
+  /** Blendet fehlende und noch zu klärende Besitzer aus; zwei Besitzer bleiben ein Widerspruch. */
+  const ohneBesitzer = (results) =>
+    results
+      .map(({ item, funde }) => ({
+        item,
+        funde: funde.filter((f) => !(['Tag fehlt', 'Offen'].includes(f.art) && f.text.startsWith('Besitzer'))),
+      }))
+      .filter((result) => result.funde.length);
+
   /** Artikel aus der Listenantwort der API. */
   const fromApi = (entity) => ({
     id: entity.id,
@@ -164,7 +173,7 @@
   });
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { check, fromApi, hatEszett, eszettUpdate };
+    module.exports = { check, ohneBesitzer, fromApi, hatEszett, eszettUpdate };
     return;
   }
 
@@ -221,6 +230,9 @@
     const reload = el('button', { textContent: 'Neu prüfen' });
     const closeButton = el('button', { textContent: 'Schliessen' });
     const eszett = el('button', { hidden: true });
+    // Die Wahl bleibt in diesem Browser gespeichert.
+    const besitzer = el('input', { type: 'checkbox', checked: localStorage.getItem('homebox-qs/besitzer') !== 'aus' });
+    const besitzerLabel = el('label', {}, besitzer, ' Besitzer-Warnungen');
     const panel = el(
       'div',
       { className: 'panel' },
@@ -230,6 +242,7 @@
         el('h1', { textContent: 'Qualitätsprüfung' }),
         el('small', { textContent: `${VERSION} (${STAND})` }),
         el('span', { className: 'spacer' }),
+        besitzerLabel,
         filter,
         eszett,
         reload,
@@ -284,8 +297,16 @@
 
     const show = () => {
       observer.disconnect();
-      const shown = results.filter((r) => !filter.value || r.funde.some((f) => f.art === filter.value));
-      status.textContent = `${shown.length} angezeigt, ${results.length} von ${total} Artikeln mit Funden`;
+      const active = besitzer.checked ? results : ohneBesitzer(results);
+      const chosen = filter.value;
+      const arten = [...new Set(active.flatMap((r) => r.funde.map((f) => f.art)))].sort();
+      filter.replaceChildren(
+        el('option', { value: '', textContent: 'Alle Funde' }),
+        ...arten.map((art) => el('option', { value: art, textContent: art })),
+      );
+      filter.value = arten.includes(chosen) ? chosen : '';
+      const shown = active.filter((r) => !filter.value || r.funde.some((f) => f.art === filter.value));
+      status.textContent = `${shown.length} angezeigt, ${active.length} von ${total} Artikeln mit Funden`;
       list.replaceChildren(...shown.map(card));
     };
 
@@ -299,13 +320,6 @@
         eszett.hidden = !mitEszett.length;
         eszett.textContent = `ß → ss (${mitEszett.length})`;
         results = check(items.map(fromApi), regeln);
-        const chosen = filter.value;
-        const arten = [...new Set(results.flatMap((r) => r.funde.map((f) => f.art)))].sort();
-        filter.replaceChildren(
-          el('option', { value: '', textContent: 'Alle Funde' }),
-          ...arten.map((art) => el('option', { value: art, textContent: art })),
-        );
-        filter.value = arten.includes(chosen) ? chosen : '';
         show();
       } catch (error) {
         status.textContent = error.message;
@@ -335,6 +349,10 @@
       if (fehler.length) alert(`Nicht geändert:\n${fehler.join('\n')}`);
     };
     filter.onchange = show;
+    besitzer.onchange = () => {
+      localStorage.setItem('homebox-qs/besitzer', besitzer.checked ? 'an' : 'aus');
+      show();
+    };
     reload.onclick = load;
     closeButton.onclick = () => {
       observer.disconnect();
