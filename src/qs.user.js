@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Qualitätsprüfung für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      0.7.0
+// @version      0.7.1
 // @description  Listet Artikel mit fehlenden oder widersprüchlichen Tags und typischen KI-Fehlern im Text.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -14,8 +14,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '0.7.0';
-  const STAND = '30.12.2026 22:04';
+  const VERSION = '0.7.1';
+  const STAND = '30.12.2026 22:18';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -370,6 +370,13 @@
     // Die Wahl bleibt in diesem Browser gespeichert.
     const besitzer = el('input', { type: 'checkbox', checked: localStorage.getItem('homebox-qs/besitzer') !== 'aus' });
     const besitzerLabel = el('label', {}, besitzer, ' Besitzer-Warnungen');
+    // Kurze Erklärungen, die beim Darüberfahren mit der Maus erscheinen.
+    filter.title = 'Nur Artikel mit dieser Art von Fund zeigen, oder alle Artikel';
+    ownerFilter.title = 'Nur Artikel mit diesem Besitzer-Tag zeigen';
+    besitzerLabel.title = 'Ohne Haken werden fehlende und noch zu klärende Besitzer nicht gemeldet. Zwei Besitzer werden weiterhin gemeldet.';
+    eszett.title = 'Ersetzt in allen Artikeln «ß» durch «ss» (Name und Beschreibung), nach Rückfrage';
+    reload.title = 'Lädt alle Artikel neu und prüft sie. Offene Eingaben gehen verloren.';
+    closeButton.title = 'Zurück zu Homebox';
     const panel = el(
       'div',
       { className: 'panel' },
@@ -660,7 +667,7 @@
     const host = el('div', { id: 'homebox-qs' });
     const root = host.attachShadow({ mode: 'open' });
     for (const type of ['keydown', 'keyup', 'keypress']) host.addEventListener(type, (e) => e.stopPropagation());
-    const open = el('button', { textContent: 'Prüfen' });
+    const open = el('button', { textContent: 'Prüfen', title: 'Qualitätsprüfung: fehlende Tags und Textfehler anzeigen' });
     const launcher = el('div', { className: 'launcher' }, open);
     root.append(el('style', { textContent: CSS }), launcher);
     document.body.append(host);
