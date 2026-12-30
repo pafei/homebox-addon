@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Qualitätsprüfung für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      0.7.1
+// @version      0.8.0
 // @description  Listet Artikel mit fehlenden oder widersprüchlichen Tags und typischen KI-Fehlern im Text.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -14,8 +14,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '0.7.1';
-  const STAND = '30.12.2026 22:18';
+  const VERSION = '0.8.0';
+  const STAND = '30.12.2026 22:21';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -241,11 +241,14 @@
     button { font: inherit; padding: 8px 14px; border: 1px solid #888; border-radius: 6px; background: #fff; cursor: pointer; }
     .launcher { position: fixed; right: 16px; bottom: 68px; z-index: 2147483000; }
     .panel { position: fixed; inset: 0; z-index: 2147483001; background: #f4f4f5; overflow: auto; padding: 16px; }
-    header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; max-width: 900px; margin: 0 auto 12px; }
+    header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; max-width: 1400px; margin: 0 auto 12px; }
     h1 { font-size: 18px; margin: 0; }
     header select { font: inherit; padding: 6px; }
     header .spacer { flex: 1; }
-    article { display: flex; gap: 12px; max-width: 900px; margin: 0 auto 8px; padding: 12px; background: #fff; border-radius: 8px; }
+    /* «Schliessen» bleibt immer oben rechts, auch wenn die übrigen Bedienelemente umbrechen. */
+    header.top { flex-wrap: nowrap; align-items: flex-start; }
+    .tools { flex: 1; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    article { display: flex; gap: 12px; max-width: 1400px; margin: 0 auto 8px; padding: 12px; background: #fff; border-radius: 8px; }
     article img { width: 120px; height: 120px; object-fit: contain; flex: none; background: #eee; }
     article img[role='button'] { cursor: zoom-in; }
     .viewer { position: fixed; inset: 0; z-index: 2147483002; background: rgba(0, 0, 0, 0.9); color: #fff; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px; }
@@ -382,15 +385,19 @@
       { className: 'panel' },
       el(
         'header',
-        {},
-        el('h1', { textContent: 'Qualitätsprüfung' }),
-        el('small', { textContent: `${VERSION} (${STAND})` }),
-        el('span', { className: 'spacer' }),
-        besitzerLabel,
-        filter,
-        ownerFilter,
-        eszett,
-        reload,
+        { className: 'top' },
+        el(
+          'div',
+          { className: 'tools' },
+          el('h1', { textContent: 'Qualitätsprüfung' }),
+          el('small', { textContent: `${VERSION} (${STAND})` }),
+          el('span', { className: 'spacer' }),
+          besitzerLabel,
+          filter,
+          ownerFilter,
+          eszett,
+          reload,
+        ),
         closeButton,
       ),
       el('header', {}, status),
