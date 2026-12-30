@@ -4,6 +4,7 @@
 
 Der Knopf **Prüfen** listet Artikel mit fehlenden oder widersprüchlichen Tags, typischen KI-Fehlern im
 Text, ohne Foto oder Lagerort und mit doppelten Namen. Ein Klick auf das Vorschaubild zeigt alle Fotos gross (blättern mit den Pfeiltasten, schliessen mit Esc).
+Mit **✎** lassen sich Name und Beschreibung an Ort und Stelle ändern.
 Tags lassen sich direkt in der Liste ändern: fehlende per Klick ergänzen, vorhandene mit **×**
 entfernen. Das wird sofort gespeichert. Ein Besitzer ersetzt dabei `BesitzerXXX_…`.
 **ß → ss** ersetzt nach Rückfrage das «ß» in

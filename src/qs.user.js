@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Qualitätsprüfung für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      0.5.0
+// @version      0.6.0
 // @description  Listet Artikel mit fehlenden oder widersprüchlichen Tags und typischen KI-Fehlern im Text.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -9,13 +9,13 @@
 // @run-at       document-idle
 // ==/UserScript==
 
-// Schreibt nur auf Klick: Tags eines Artikels, oder nach Rückfrage «ß → ss» in Name und Beschreibung.
+// Schreibt nur auf Klick: Name, Beschreibung und Tags eines Artikels, oder nach Rückfrage «ß → ss» in Name und Beschreibung.
 (function () {
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '0.5.0';
-  const STAND = '30.12.2026 21:35';
+  const VERSION = '0.6.0';
+  const STAND = '30.12.2026 21:39';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -190,6 +190,14 @@
     return toUpdate({ ...entity, tags: add ? [...tags, add] : tags });
   }
 
+  /** Neuer Name oder Text; bricht ab, wenn das Feld seit dem Öffnen anderswo geändert wurde. */
+  function textUpdate(entity, field, before, value) {
+    if ((entity[field] || '') !== before) {
+      throw new Error('Inzwischen anderswo geändert. Text sichern und «Neu prüfen».');
+    }
+    return { ...toUpdate(entity), [field]: value };
+  }
+
   const SIZES = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL'];
   const compareTags = (a, b) => {
     const [i, j] = [a, b].map((tag) => SIZES.indexOf(tag.name.replace(/^Grösse_/, '')));
@@ -203,7 +211,7 @@
       .sort((a, b) => Number(Boolean(b.primary)) - Number(Boolean(a.primary)));
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { check, ohneBesitzer, fromApi, hatEszett, eszettUpdate, tagUpdate, compareTags, photosOf };
+    module.exports = { check, ohneBesitzer, fromApi, hatEszett, eszettUpdate, tagUpdate, compareTags, photosOf, textUpdate };
     return;
   }
 
@@ -227,6 +235,12 @@
     .viewer figure { flex: 1; min-height: 0; width: 100%; margin: 0; display: flex; align-items: center; justify-content: center; }
     .viewer img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-out; }
     .viewer nav { display: flex; gap: 12px; align-items: center; }
+    .edit { border: 0; background: none; padding: 0 6px; font-size: 14px; color: #555; }
+    .editor { margin: 4px 0; }
+    .editor input, .editor textarea { box-sizing: border-box; width: 100%; font: inherit; padding: 6px; }
+    .editor textarea { min-height: 110px; resize: vertical; }
+    .editor button { margin: 4px 6px 0 0; padding: 4px 10px; }
+    article > div { flex: 1; min-width: 0; }
     article h2 { font-size: 15px; margin: 0 0 4px; }
     article p { margin: 4px 0; white-space: pre-wrap; }
     ul { margin: 6px 0; padding-left: 18px; color: #9a3412; }
@@ -385,23 +399,81 @@
       status.textContent = `${shown} angezeigt, ${active().length} von ${total} Artikeln mit Funden`;
     };
 
-    /** Ändert einen Tag und erneuert nur diese Karte, damit die Liste nicht springt. */
-    const changeTag = async (item, body, change) => {
-      const controls = [...body.querySelectorAll('button, select')];
+    const updateEszett = () => {
+      mitEszett = items.filter(hatEszett);
+      eszett.hidden = !mitEszett.length;
+      eszett.textContent = `ß → ss (${mitEszett.length})`;
+    };
+
+    /** Speichert eine Änderung und erneuert nur diese Karte, damit die Liste nicht springt. */
+    const save = async (item, body, update, finished) => {
+      const controls = [...body.querySelectorAll('button, select, input, textarea')];
       controls.forEach((control) => (control.disabled = true));
       try {
         // Erst jetzt lesen, damit zwischenzeitliche Änderungen nicht überschrieben werden.
         const entity = await (await request(`/entities/${item.id}`)).json();
-        const saved = await (await request(`/entities/${item.id}`, tagUpdate(entity, change))).json();
-        item.tags = saved.tags.map((tag) => tag.name);
+        const saved = await (await request(`/entities/${item.id}`, update(entity))).json();
+        Object.assign(item, {
+          name: saved.name,
+          description: saved.description,
+          tags: saved.tags.map((tag) => tag.name),
+        });
         results = check(items, regeln);
-        const funde = active().find((r) => r.item === item)?.funde || [];
-        body.replaceWith(content(item, funde));
+        const next = content(item, active().find((r) => r.item === item)?.funde || []);
+        controls.forEach((control) => (control.disabled = false));
+        // Noch offene Eingaben samt Text in die neue Karte übernehmen.
+        for (const editor of body.querySelectorAll('.editor')) {
+          if (editor !== finished) next.querySelector(`[data-field="${editor.dataset.field}"]`).replaceWith(editor);
+        }
+        body.replaceWith(next);
+        updateEszett();
         count(list.children.length);
       } catch (error) {
         controls.forEach((control) => (control.disabled = false));
         body.querySelector('.error').textContent = `Nicht gespeichert: ${error.message}`;
       }
+    };
+
+    /** ✎ neben Name oder Beschreibung: Eingabefeld an Ort und Stelle. */
+    const editable = (item, field, node) => {
+      const label = field === 'name' ? 'Name' : 'Beschreibung';
+      const pencil = el('button', { className: 'edit', textContent: '✎', title: `${label} bearbeiten` });
+      node.append(pencil);
+      node.dataset.field = field;
+      pencil.onclick = () => {
+        const before = item[field] || '';
+        const input = el(field === 'name' ? 'input' : 'textarea', {
+          value: before,
+          maxLength: field === 'name' ? 255 : 1000,
+          ariaLabel: label,
+        });
+        const ok = el('button', { textContent: 'Speichern' });
+        const cancel = el('button', { textContent: 'Abbrechen' });
+        const editor = el('div', { className: 'editor' }, input, ok, cancel);
+        editor.dataset.field = field;
+        cancel.onclick = () => editor.replaceWith(node);
+        ok.onclick = () => {
+          const value = input.value.trim();
+          if (value === before) return cancel.onclick();
+          const body = editor.closest('article > div');
+          if (field === 'name' && !value) {
+            body.querySelector('.error').textContent = 'Der Name darf nicht leer sein.';
+            return;
+          }
+          save(item, body, (entity) => textUpdate(entity, field, before, value), editor);
+        };
+        input.onkeydown = (event) => {
+          if (event.key === 'Escape') cancel.onclick();
+          // Im Name genügt Enter, in der Beschreibung macht Enter eine neue Zeile.
+          if (event.key === 'Enter' && (field === 'name' || event.ctrlKey)) {
+            event.preventDefault();
+            ok.onclick();
+          }
+        };
+        node.replaceWith(editor);
+        input.focus();
+      };
+      return node;
     };
 
     /** Auswahlliste, nach Bereich gegliedert. */
@@ -418,12 +490,13 @@
 
     const content = (item, funde) => {
       const body = el('div');
-      const add = (tag) => changeTag(item, body, { add: tag });
+      const change = (tagChange) => save(item, body, (entity) => tagUpdate(entity, tagChange));
+      const add = (tag) => change({ add: tag });
       const free = tags.filter((tag) => !item.tags.includes(tag.name));
 
       const chips = item.tags.map((name) => {
         const chip = el('button', { className: 'chip', textContent: `${name} ×`, title: `${name} entfernen` });
-        chip.onclick = () => changeTag(item, body, { remove: name });
+        chip.onclick = () => change({ remove: name });
         return chip;
       });
       // Je fehlendem Bereich die passenden Tags zum Anklicken; bei vielen als Auswahlliste.
@@ -444,9 +517,9 @@
 
       body.append(
         // Neuer Tab, damit die Liste beim Korrigieren stehen bleibt.
-        el('h2', {}, el('a', { href: `/item/${item.id}/edit`, target: '_blank', rel: 'noopener', textContent: item.name })),
+        editable(item, 'name', el('h2', {}, el('a', { href: `/item/${item.id}/edit`, target: '_blank', rel: 'noopener', textContent: item.name }))),
         el('div', { className: 'row' }, ...chips, choose('+ Tag', free, add)),
-        el('p', { textContent: item.description }),
+        editable(item, 'description', el('p', { textContent: item.description })),
         funde.length
           ? el('ul', {}, ...funde.map((f) => el('li', { textContent: `${f.art}: ${f.text}` })))
           : el('p', { className: 'done', textContent: '✓ erledigt' }),
@@ -491,10 +564,8 @@
         );
         tags = allTags.sort(compareTags);
         total = entities.length;
-        mitEszett = entities.filter(hatEszett);
-        eszett.hidden = !mitEszett.length;
-        eszett.textContent = `ß → ss (${mitEszett.length})`;
         items = entities.map(fromApi);
+        updateEszett();
         results = check(items, regeln);
         show();
       } catch (error) {

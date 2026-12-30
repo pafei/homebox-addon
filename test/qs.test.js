@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const regeln = require('../src/qs-regeln.js');
-const { check, ohneBesitzer, fromApi, eszettUpdate, tagUpdate, compareTags, photosOf } = require('../src/qs.user.js');
+const { check, ohneBesitzer, fromApi, eszettUpdate, tagUpdate, compareTags, photosOf, textUpdate } = require('../src/qs.user.js');
 
 const item = (over = {}) => ({
   id: '1',
@@ -125,4 +125,13 @@ test('Fotos eines Artikels: Titelbild zuerst, ohne Vorschaubilder und Dokumente'
     { id: 'a', type: 'photo' }, { id: 'b', type: 'thumbnail' }, { id: 'c', type: 'manual' }, { id: 'd', type: 'photo', primary: true },
   ];
   assert.deepEqual(photosOf({ attachments }).map((a) => a.id), ['d', 'a']);
+});
+
+test('Name oder Beschreibung ändern, ohne fremde Änderungen zu überschreiben', () => {
+  const entity = { name: 'alt', description: 'Text', notes: 'x', tags: [{ id: '1' }] };
+  const update = textUpdate(entity, 'name', 'alt', 'neu');
+  assert.equal(update.name, 'neu');
+  assert.equal(update.description, 'Text');
+  assert.deepEqual(update.tagIds, ['1']);
+  assert.throws(() => textUpdate(entity, 'description', 'früherer Text', 'neu'), /geändert/);
 });
