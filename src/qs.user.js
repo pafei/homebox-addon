@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Qualitätsprüfung für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      0.11.0
+// @version      0.11.1
 // @description  Listet Artikel mit fehlenden oder widersprüchlichen Tags und typischen KI-Fehlern im Text.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -14,8 +14,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '0.11.0';
-  const STAND = '30.12.2026 22:48';
+  const VERSION = '0.11.1';
+  const STAND = '30.12.2026 23:01';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)

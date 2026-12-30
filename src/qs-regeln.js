@@ -66,7 +66,7 @@
       },
       {
         titel: 'Füllfloskel',
-        muster: ['(als|dient als) accessoire', 'geeignet für (kostüm|karneval)', 'für jede \\S*party', 'betont die figur'],
+        muster: ['(als|dient als) accessoire', 'geeignet für (kostüm|karneval)', 'für jede \\S*party'],
       },
       { titel: 'Englischer Text', muster: ['\\b(the|with|and|made of|features)\\b'] },
       { titel: '«ss» statt «ß»', muster: ['ß'] },
