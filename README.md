@@ -3,8 +3,10 @@
 ## Qualitätsprüfung (in Entwicklung)
 
 Der Knopf **Prüfen** listet Artikel mit fehlenden oder widersprüchlichen Tags, typischen KI-Fehlern im
-Text, ohne Foto oder Lagerort und mit doppelten Namen. **ß → ss** ersetzt nach Rückfrage das «ß» in
-Name und Beschreibung; sonst ändert die Prüfung nichts. Der Haken **Besitzer-Warnungen** blendet fehlende und noch zu
+Text, ohne Foto oder Lagerort und mit doppelten Namen. Tags lassen sich direkt in der Liste ändern: fehlende per Klick ergänzen, vorhandene mit **×**
+entfernen. Das wird sofort gespeichert. Ein Besitzer ersetzt dabei `BesitzerXXX_…`.
+**ß → ss** ersetzt nach Rückfrage das «ß» in
+Name und Beschreibung; mehr ändert die Prüfung nicht. Der Haken **Besitzer-Warnungen** blendet fehlende und noch zu
 klärende Besitzer aus. Vorerst läuft sie nur lokal, der Server
 liefert sie noch nicht aus.
 

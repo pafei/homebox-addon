@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const regeln = require('../src/qs-regeln.js');
-const { check, ohneBesitzer, fromApi, eszettUpdate } = require('../src/qs.user.js');
+const { check, ohneBesitzer, fromApi, eszettUpdate, tagUpdate, compareTags } = require('../src/qs.user.js');
 
 const item = (over = {}) => ({
   id: '1',
@@ -96,4 +96,26 @@ test('Besitzer-Warnungen lassen sich ausblenden, Widersprüche bleiben', () => {
   assert.deepEqual(ohneBesitzer(check([offen], regeln)), []);
   const doppelt = item({ tags: ['Besitzer_Marcel', 'Besitzer_Patrick', 'Acc_Brille', 'Farbe_Schwarz'] });
   assert.equal(ohneBesitzer(check([doppelt], regeln))[0].funde[0].art, 'Widerspruch');
+});
+
+test('Tags hinzufügen und entfernen behält die übrigen Felder', () => {
+  const entity = {
+    name: 'n', notes: 'x', parent: { id: 'p' }, entityType: { id: 't' },
+    tags: [{ id: '1', name: 'BesitzerXXX_zu_bestimmen' }, { id: '2', name: 'XXX_Defekt' }],
+  };
+  const added = tagUpdate(entity, { add: { id: '3', name: 'Besitzer_Marcel' } });
+  assert.deepEqual(added.tagIds, ['2', '3']);
+  assert.equal(added.notes, 'x');
+  assert.equal(added.parentId, 'p');
+  assert.deepEqual(tagUpdate(entity, { remove: 'XXX_Defekt' }).tagIds, ['1']);
+});
+
+test('Grössen stehen in Kleidergrössen-Reihenfolge', () => {
+  const names = ['Grösse_L', 'Grösse_XS', 'Grösse_M', 'Grösse_S'].map((name) => ({ name }));
+  assert.deepEqual(names.sort(compareTags).map((t) => t.name), ['Grösse_XS', 'Grösse_S', 'Grösse_M', 'Grösse_L']);
+});
+
+test('fehlende Tags nennen ihre Bereiche', () => {
+  const [result] = check([item({ tags: ['Besitzer_Marcel', 'Grösse_S'] })], regeln);
+  assert.deepEqual(result.funde.map((f) => f.bereiche), [['Farbe'], ['Kleidung', 'Lingerie']]);
 });

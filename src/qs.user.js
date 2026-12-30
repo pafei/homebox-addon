@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Qualitätsprüfung für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      0.3.0
+// @version      0.4.0
 // @description  Listet Artikel mit fehlenden oder widersprüchlichen Tags und typischen KI-Fehlern im Text.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -9,13 +9,13 @@
 // @run-at       document-idle
 // ==/UserScript==
 
-// Schreibt nur, wenn man «ß → ss» bestätigt, und ändert dabei nur Name und Beschreibung.
+// Schreibt nur auf Klick: Tags eines Artikels, oder nach Rückfrage «ß → ss» in Name und Beschreibung.
 (function () {
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '0.3.0';
-  const STAND = '30.12.2026 21:16';
+  const VERSION = '0.4.0';
+  const STAND = '30.12.2026 21:24';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -27,7 +27,7 @@
     const funde = [];
     const hat = (name) => tags.some((tag) => tag.includes('_') && bereich(tag) === name);
     for (const name of regeln.pflicht) {
-      if (!hat(name)) funde.push({ art: 'Tag fehlt', text: `${name}_` });
+      if (!hat(name)) funde.push({ art: 'Tag fehlt', text: `${name}_`, bereiche: [name] });
     }
 
     const zeile = (bereiche) => bereiche.map((b) => `${b}_`).join(' oder ');
@@ -41,11 +41,14 @@
     const begonnen = arten.filter((a) => a.zeilen.some((z) => !z.includes('Grösse') && z.some(hat)));
     if (!erfuellt.length) {
       if (begonnen.length) {
-        for (const a of begonnen) funde.push({ art: 'Tag fehlt', text: a.fehlt.map(zeile).join(', ') });
+        for (const a of begonnen) {
+          for (const z of a.fehlt) funde.push({ art: 'Tag fehlt', text: zeile(z), bereiche: z });
+        }
       } else if (hat('Grösse')) {
-        funde.push({ art: 'Tag fehlt', text: 'Kleidung_ oder Lingerie_' });
+        funde.push({ art: 'Tag fehlt', text: 'Kleidung_ oder Lingerie_', bereiche: ['Kleidung', 'Lingerie'] });
       } else {
-        funde.push({ art: 'Tag fehlt', text: 'Art: Acc_, Kleidung_/Lingerie_ mit Grösse_, Schuh_ oder Technik_' });
+        const bereiche = arten.flatMap((a) => a.zeilen.flat()).filter((b) => b !== 'Grösse');
+        funde.push({ art: 'Tag fehlt', text: 'Art: Acc_, Kleidung_/Lingerie_ mit Grösse_, Schuh_ oder Technik_', bereiche });
       }
     }
     if (begonnen.length > 1) {
@@ -163,17 +166,38 @@
    * Homebox ersetzt beim Speichern den ganzen Artikel. Darum alle Felder der Einzelansicht zurückgeben;
    * Ort, Typ und Tags erwartet Homebox dabei als IDs. locationId liefert Homebox nur bei eigenem Lagerort.
    */
-  const eszettUpdate = (entity) => ({
+  const toUpdate = (entity) => ({
     ...entity,
-    name: ersetzeEszett(entity.name),
-    description: ersetzeEszett(entity.description),
     parentId: entity.parent?.id || null,
     entityTypeId: entity.entityType?.id || null,
     tagIds: (entity.tags || []).map((tag) => tag.id),
   });
 
+  const eszettUpdate = (entity) => ({
+    ...toUpdate(entity),
+    name: ersetzeEszett(entity.name),
+    description: ersetzeEszett(entity.description),
+  });
+
+  /** add: {id, name} oder remove: Tag-Name. Ein Besitzer ersetzt zugleich den Marker «BesitzerXXX_…». */
+  function tagUpdate(entity, { add, remove }) {
+    const tags = (entity.tags || []).filter(
+      (tag) =>
+        tag.name !== remove &&
+        tag.id !== add?.id &&
+        !(add && bereich(add.name) === 'Besitzer' && tag.name.startsWith('BesitzerXXX_')),
+    );
+    return toUpdate({ ...entity, tags: add ? [...tags, add] : tags });
+  }
+
+  const SIZES = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL'];
+  const compareTags = (a, b) => {
+    const [i, j] = [a, b].map((tag) => SIZES.indexOf(tag.name.replace(/^Grösse_/, '')));
+    return i >= 0 && j >= 0 ? i - j : a.name.localeCompare(b.name, 'de', { numeric: true });
+  };
+
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { check, ohneBesitzer, fromApi, hatEszett, eszettUpdate };
+    module.exports = { check, ohneBesitzer, fromApi, hatEszett, eszettUpdate, tagUpdate, compareTags };
     return;
   }
 
@@ -195,7 +219,12 @@
     article h2 { font-size: 15px; margin: 0 0 4px; }
     article p { margin: 4px 0; white-space: pre-wrap; }
     ul { margin: 6px 0; padding-left: 18px; color: #9a3412; }
-    .tags { color: #555; font-size: 12px; }
+    .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 4px 0; font-size: 12px; }
+    .row button, .row select { font: inherit; padding: 3px 8px; border: 1px solid #888; border-radius: 12px; background: #fff; }
+    .row .chip { background: #e4e4e7; border-color: #e4e4e7; }
+    .row span { color: #9a3412; min-width: 70px; }
+    .done { color: #166534; }
+    .error { color: #b91c1c; font-weight: 600; }
   `;
 
   const el = (tag, props = {}, ...children) => {
@@ -256,6 +285,8 @@
     let results = [];
     let total = 0;
     let mitEszett = [];
+    let items = [];
+    let tags = [];
     const images = [];
     const observer = new IntersectionObserver((entries) => {
       for (const { isIntersecting, target } of entries) {
@@ -273,40 +304,102 @@
       }
     });
 
+    const active = () => (besitzer.checked ? results : ohneBesitzer(results));
+    const count = (shown) => {
+      status.textContent = `${shown} angezeigt, ${active().length} von ${total} Artikeln mit Funden`;
+    };
+
+    /** Ändert einen Tag und erneuert nur diese Karte, damit die Liste nicht springt. */
+    const changeTag = async (item, body, change) => {
+      const controls = [...body.querySelectorAll('button, select')];
+      controls.forEach((control) => (control.disabled = true));
+      try {
+        // Erst jetzt lesen, damit zwischenzeitliche Änderungen nicht überschrieben werden.
+        const entity = await (await request(`/entities/${item.id}`)).json();
+        const saved = await (await request(`/entities/${item.id}`, tagUpdate(entity, change))).json();
+        item.tags = saved.tags.map((tag) => tag.name);
+        results = check(items, regeln);
+        const funde = active().find((r) => r.item === item)?.funde || [];
+        body.replaceWith(content(item, funde));
+        count(list.children.length);
+      } catch (error) {
+        controls.forEach((control) => (control.disabled = false));
+        body.querySelector('.error').textContent = `Nicht gespeichert: ${error.message}`;
+      }
+    };
+
+    /** Auswahlliste, nach Bereich gegliedert. */
+    const choose = (label, options, pick) => {
+      const select = el('select', {}, el('option', { value: '', textContent: label }));
+      for (const name of [...new Set(options.map((tag) => bereich(tag.name)))]) {
+        const group = el('optgroup', { label: name });
+        group.append(...options.filter((t) => bereich(t.name) === name).map((t) => el('option', { value: t.id, textContent: t.name })));
+        select.append(group);
+      }
+      select.onchange = () => pick(options.find((tag) => tag.id === select.value));
+      return select;
+    };
+
+    const content = (item, funde) => {
+      const body = el('div');
+      const add = (tag) => changeTag(item, body, { add: tag });
+      const free = tags.filter((tag) => !item.tags.includes(tag.name));
+
+      const chips = item.tags.map((name) => {
+        const chip = el('button', { className: 'chip', textContent: `${name} ×`, title: `${name} entfernen` });
+        chip.onclick = () => changeTag(item, body, { remove: name });
+        return chip;
+      });
+      // Je fehlendem Bereich die passenden Tags zum Anklicken; bei vielen als Auswahlliste.
+      const suggestions = funde
+        .filter((f) => f.bereiche)
+        .map((f) => {
+          const options = free.filter((tag) => f.bereiche.includes(bereich(tag.name)));
+          const label = f.bereiche.length > 2 ? 'Art' : f.bereiche.join(' / ');
+          if (options.length > 16) return el('div', { className: 'row' }, el('span', { textContent: label }), choose('wählen …', options, add));
+          const buttons = options.map((tag) => {
+            const short = f.bereiche.length === 1 ? tag.name.slice(tag.name.indexOf('_') + 1) : tag.name;
+            const button = el('button', { textContent: short, title: `${tag.name} hinzufügen` });
+            button.onclick = () => add(tag);
+            return button;
+          });
+          return el('div', { className: 'row' }, el('span', { textContent: label }), ...buttons);
+        });
+
+      body.append(
+        // Neuer Tab, damit die Liste beim Korrigieren stehen bleibt.
+        el('h2', {}, el('a', { href: `/item/${item.id}`, target: '_blank', rel: 'noopener', textContent: item.name })),
+        el('div', { className: 'row' }, ...chips, choose('+ Tag', free, add)),
+        el('p', { textContent: item.description }),
+        funde.length
+          ? el('ul', {}, ...funde.map((f) => el('li', { textContent: `${f.art}: ${f.text}` })))
+          : el('p', { className: 'done', textContent: '✓ erledigt' }),
+        ...suggestions,
+        el('div', { className: 'error' }),
+      );
+      return body;
+    };
+
     const card = ({ item, funde }) => {
       const img = el('img', { alt: item.thumbnail ? '' : 'kein Foto' });
       if (item.thumbnail) {
         Object.assign(img.dataset, { id: item.id, attachment: item.thumbnail });
         observer.observe(img);
       }
-      return el(
-        'article',
-        {},
-        img,
-        el(
-          'div',
-          {},
-          // Neuer Tab, damit die Liste beim Korrigieren stehen bleibt.
-          el('h2', {}, el('a', { href: `/item/${item.id}`, target: '_blank', rel: 'noopener', textContent: item.name })),
-          el('div', { className: 'tags', textContent: item.tags.join(' · ') }),
-          el('p', { textContent: item.description }),
-          el('ul', {}, ...funde.map((f) => el('li', { textContent: `${f.art}: ${f.text}` }))),
-        ),
-      );
+      return el('article', {}, img, content(item, funde));
     };
 
     const show = () => {
       observer.disconnect();
-      const active = besitzer.checked ? results : ohneBesitzer(results);
       const chosen = filter.value;
-      const arten = [...new Set(active.flatMap((r) => r.funde.map((f) => f.art)))].sort();
+      const arten = [...new Set(active().flatMap((r) => r.funde.map((f) => f.art)))].sort();
       filter.replaceChildren(
         el('option', { value: '', textContent: 'Alle Funde' }),
         ...arten.map((art) => el('option', { value: art, textContent: art })),
       );
       filter.value = arten.includes(chosen) ? chosen : '';
-      const shown = active.filter((r) => !filter.value || r.funde.some((f) => f.art === filter.value));
-      status.textContent = `${shown.length} angezeigt, ${active.length} von ${total} Artikeln mit Funden`;
+      const shown = active().filter((r) => !filter.value || r.funde.some((f) => f.art === filter.value));
+      count(shown.length);
       list.replaceChildren(...shown.map(card));
     };
 
@@ -314,12 +407,16 @@
       reload.disabled = true;
       status.textContent = 'Lade Artikel …';
       try {
-        const { items } = await (await request('/entities?isLocation=false&orderBy=name')).json();
-        total = items.length;
-        mitEszett = items.filter(hatEszett);
+        const [{ items: entities }, allTags] = await Promise.all(
+          ['/entities?isLocation=false&orderBy=name', '/tags'].map(async (path) => (await request(path)).json()),
+        );
+        tags = allTags.sort(compareTags);
+        total = entities.length;
+        mitEszett = entities.filter(hatEszett);
         eszett.hidden = !mitEszett.length;
         eszett.textContent = `ß → ss (${mitEszett.length})`;
-        results = check(items.map(fromApi), regeln);
+        items = entities.map(fromApi);
+        results = check(items, regeln);
         show();
       } catch (error) {
         status.textContent = error.message;
