@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Qualitätsprüfung (lokale Entwicklung)
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.2.0
+// @version      1.3.0
 // @description  Lädt die Prüfung bei jedem Seitenaufruf neu vom Entwicklungsserver (npm run dev).
 // @match        https://homebox.partnerstudio.ch/*
 // @match        http://localhost:7745/*
@@ -28,10 +28,11 @@
     });
 
   try {
-    // Die Regeln müssen vor dem Skript da sein. Beide laufen in der Seite wie später vom Server.
-    for (const file of ['qs-regeln.js', 'qs.user.js']) {
-      GM_addElement('script', { textContent: await load(file) });
-    }
+    const sources = [await load('qs-regeln.js'), await load('qs.user.js')];
+    // Die vom Server eingebundene Prüfung weicht der lokalen.
+    document.getElementById('homebox-qs')?.remove();
+    // Die Regeln müssen vor dem Skript da sein. Beide laufen in der Seite wie vom Server.
+    for (const textContent of sources) GM_addElement('script', { textContent });
   } catch (error) {
     console.error(`Qualitätsprüfung: ${error.message}`);
   }

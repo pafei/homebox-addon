@@ -1,6 +1,6 @@
 # homebox-addon
 
-## Qualitätsprüfung (in Entwicklung)
+## Qualitätsprüfung
 
 Der Knopf **Prüfen** listet Artikel mit fehlenden oder widersprüchlichen Tags, typischen KI-Fehlern im
 Text, ohne Foto oder Lagerort und mit doppelten Namen. Ein Klick auf das Vorschaubild zeigt alle Fotos gross (blättern mit den Pfeiltasten, schliessen mit Esc).
@@ -10,8 +10,11 @@ Tags lassen sich direkt in der Liste ändern: fehlende per Klick ergänzen, vorh
 entfernen. Die `XXX_`-Marker haben eigene Knöpfe. Das wird sofort gespeichert. Ein Besitzer ersetzt dabei `BesitzerXXX_…`.
 **ß → ss** ersetzt nach Rückfrage das «ß» in
 Name und Beschreibung; mehr ändert die Prüfung nicht. Der Haken **Besitzer-Warnungen** blendet fehlende und noch zu
-klärende Besitzer aus. Vorerst läuft sie nur lokal, der Server
-liefert sie noch nicht aus.
+klärende Besitzer aus.
+
+**Auf dem Server:** Sie wird mit den Etiketten eingebunden (siehe unten), der Knopf **Prüfen** steht
+unten rechts. Erstmals nach `git -C addon pull` zusätzlich `docker compose restart homebox-addon`, weil
+sich `deploy/nginx.conf` geändert hat. Die lokale Entwicklungsversion hat Vorrang vor der vom Server.
 
 **Regeln ändern:** [`src/qs-regeln.js`](src/qs-regeln.js).
 
