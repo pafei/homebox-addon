@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const regeln = require('../src/qs-regeln.js');
-const { check, ohneBesitzer, fromApi, eszettUpdate, tagUpdate, compareTags } = require('../src/qs.user.js');
+const { check, ohneBesitzer, fromApi, eszettUpdate, tagUpdate, compareTags, photosOf } = require('../src/qs.user.js');
 
 const item = (over = {}) => ({
   id: '1',
@@ -118,4 +118,11 @@ test('Grössen stehen in Kleidergrössen-Reihenfolge', () => {
 test('fehlende Tags nennen ihre Bereiche', () => {
   const [result] = check([item({ tags: ['Besitzer_Marcel', 'Grösse_S'] })], regeln);
   assert.deepEqual(result.funde.map((f) => f.bereiche), [['Farbe'], ['Kleidung', 'Lingerie']]);
+});
+
+test('Fotos eines Artikels: Titelbild zuerst, ohne Vorschaubilder und Dokumente', () => {
+  const attachments = [
+    { id: 'a', type: 'photo' }, { id: 'b', type: 'thumbnail' }, { id: 'c', type: 'manual' }, { id: 'd', type: 'photo', primary: true },
+  ];
+  assert.deepEqual(photosOf({ attachments }).map((a) => a.id), ['d', 'a']);
 });

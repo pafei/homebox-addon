@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Qualitätsprüfung für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      0.4.1
+// @version      0.5.0
 // @description  Listet Artikel mit fehlenden oder widersprüchlichen Tags und typischen KI-Fehlern im Text.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -14,8 +14,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '0.4.1';
-  const STAND = '30.12.2026 21:26';
+  const VERSION = '0.5.0';
+  const STAND = '30.12.2026 21:35';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -196,8 +196,14 @@
     return i >= 0 && j >= 0 ? i - j : a.name.localeCompare(b.name, 'de', { numeric: true });
   };
 
+  /** Alle Fotos eines Artikels, das Titelbild zuerst. */
+  const photosOf = (entity) =>
+    (entity.attachments || [])
+      .filter((attachment) => attachment.type === 'photo')
+      .sort((a, b) => Number(Boolean(b.primary)) - Number(Boolean(a.primary)));
+
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { check, ohneBesitzer, fromApi, hatEszett, eszettUpdate, tagUpdate, compareTags };
+    module.exports = { check, ohneBesitzer, fromApi, hatEszett, eszettUpdate, tagUpdate, compareTags, photosOf };
     return;
   }
 
@@ -216,6 +222,11 @@
     header .spacer { flex: 1; }
     article { display: flex; gap: 12px; max-width: 900px; margin: 0 auto 8px; padding: 12px; background: #fff; border-radius: 8px; }
     article img { width: 120px; height: 120px; object-fit: contain; flex: none; background: #eee; }
+    article img[role='button'] { cursor: zoom-in; }
+    .viewer { position: fixed; inset: 0; z-index: 2147483002; background: rgba(0, 0, 0, 0.9); color: #fff; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px; }
+    .viewer figure { flex: 1; min-height: 0; width: 100%; margin: 0; display: flex; align-items: center; justify-content: center; }
+    .viewer img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-out; }
+    .viewer nav { display: flex; gap: 12px; align-items: center; }
     article h2 { font-size: 15px; margin: 0 0 4px; }
     article p { margin: 4px 0; white-space: pre-wrap; }
     ul { margin: 6px 0; padding-left: 18px; color: #9a3412; }
@@ -250,6 +261,71 @@
     if (response.status === 401) throw new Error('Bitte zuerst in Homebox anmelden.');
     if (!response.ok) throw new Error(`Homebox antwortet mit Fehler ${response.status}.`);
     return response;
+  }
+
+  /** Grossansicht der Fotos eines Artikels; Pfeiltasten blättern, Esc oder Klick schliesst. */
+  function openViewer(root, item) {
+    const image = el('img', { alt: item.name });
+    const caption = el('span', { textContent: 'Lade …' });
+    const previous = el('button', { textContent: '‹ Zurück', disabled: true });
+    const next = el('button', { textContent: 'Weiter ›', disabled: true });
+    const closeButton = el('button', { textContent: 'Schliessen' });
+    const figure = el('figure', {}, image);
+    const viewer = el('div', { className: 'viewer', tabIndex: -1 }, figure, el('nav', {}, previous, caption, next, closeButton));
+    const urls = new Map();
+    let photos = [];
+    let index = 0;
+    let open = true;
+
+    const close = () => {
+      open = false;
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      viewer.remove();
+    };
+
+    const show = async (wanted) => {
+      if (!photos.length) return;
+      index = (wanted + photos.length) % photos.length;
+      const { id } = photos[index];
+      caption.textContent = `${item.name} – ${index + 1} / ${photos.length}`;
+      image.removeAttribute('src');
+      try {
+        if (!urls.has(id)) {
+          const blob = await (await request(`/entities/${item.id}/attachments/${id}`)).blob();
+          if (!open) return;
+          urls.set(id, URL.createObjectURL(blob));
+        }
+        // Inzwischen kann weitergeblättert worden sein.
+        if (photos[index].id === id) image.src = urls.get(id);
+      } catch (error) {
+        caption.textContent = `Foto nicht ladbar: ${error.message}`;
+      }
+    };
+
+    previous.onclick = () => show(index - 1);
+    next.onclick = () => show(index + 1);
+    closeButton.onclick = close;
+    figure.onclick = close;
+    viewer.onkeydown = (event) => {
+      if (event.key === 'Escape') close();
+      if (event.key === 'ArrowLeft') show(index - 1);
+      if (event.key === 'ArrowRight') show(index + 1);
+    };
+    root.append(viewer);
+    viewer.focus();
+
+    request(`/entities/${item.id}`)
+      .then((response) => response.json())
+      .then((entity) => {
+        if (!open) return;
+        photos = photosOf(entity);
+        previous.disabled = next.disabled = photos.length < 2;
+        if (photos.length) show(0);
+        else caption.textContent = 'Kein Foto';
+      })
+      .catch((error) => {
+        caption.textContent = `Fotos nicht ladbar: ${error.message}`;
+      });
   }
 
   function openPanel(root, regeln, close) {
@@ -385,6 +461,9 @@
       if (item.thumbnail) {
         Object.assign(img.dataset, { id: item.id, attachment: item.thumbnail });
         observer.observe(img);
+        Object.assign(img, { role: 'button', tabIndex: 0, title: 'Vergrössern und alle Fotos ansehen' });
+        img.onclick = () => openViewer(root, item);
+        img.onkeydown = (event) => event.key === 'Enter' && openViewer(root, item);
       }
       return el('article', {}, img, content(item, funde));
     };
