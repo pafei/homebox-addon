@@ -1,5 +1,26 @@
 # homebox-addon
 
+## Qualitätsprüfung (in Entwicklung)
+
+Der Knopf **Prüfen** listet Artikel mit fehlenden oder widersprüchlichen Tags, typischen KI-Fehlern im
+Text, ohne Foto oder Lagerort und mit doppelten Namen. Er ändert nichts. Vorerst läuft er nur lokal,
+der Server liefert ihn noch nicht aus.
+
+**Regeln ändern:** [`src/samla-qs-regeln.js`](src/samla-qs-regeln.js).
+
+**Regeln ausprobieren:** in Homebox die Sammlung exportieren, die ZIP-Datei nach `tmp/` entpacken
+(wird nicht eingecheckt), dann:
+
+```
+npm run qs -- tmp/backupdata            # alle Funde mit Zusammenfassung
+npm run qs -- tmp/backupdata bügel      # nur Funde mit diesem Wort, samt Beschreibung
+```
+
+**Im Browser mit den echten Daten:** In Tampermonkey den Inhalt von
+[`dev/samla-qs-lokal.user.js`](dev/samla-qs-lokal.user.js) als neues Skript speichern und in den Details
+der Erweiterung **„Zugriff auf Datei-URLs zulassen“** einschalten. Danach genügt: Datei speichern,
+Homebox neu laden.
+
 ## SAMLA-Etiketten
 
 Userscript für [Homebox](https://github.com/sysadminsmedia/homebox), das zwei Arten von Etiketten druckt:

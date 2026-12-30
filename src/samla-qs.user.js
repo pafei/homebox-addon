@@ -1,0 +1,328 @@
+// ==UserScript==
+// @name         SAMLA-Qualitätsprüfung für Homebox
+// @namespace    https://github.com/pafei/homebox-addon
+// @version      0.1.0
+// @description  Listet Artikel mit fehlenden oder widersprüchlichen Tags und typischen KI-Fehlern im Text.
+// @match        https://homebox.partnerstudio.ch/*
+// @grant        none
+// @noframes
+// @run-at       document-idle
+// ==/UserScript==
+
+// Nur lesend: das Skript ändert nichts in Homebox.
+(function () {
+  'use strict';
+
+  // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
+  const VERSION = '0.1.0';
+  const STAND = '30.12.2026 21:00';
+
+  // ---------------------------------------------------------------------------
+  // Logik ohne Browser (in test/ geprüft)
+  // ---------------------------------------------------------------------------
+
+  const bereich = (tag) => tag.split('_')[0];
+
+  function checkTags(tags, regeln) {
+    const funde = [];
+    const hat = (name) => tags.some((tag) => tag.includes('_') && bereich(tag) === name);
+    for (const name of regeln.pflicht) {
+      if (!hat(name)) funde.push({ art: 'Tag fehlt', text: `${name}_` });
+    }
+
+    const zeile = (bereiche) => bereiche.map((b) => `${b}_`).join(' oder ');
+    const arten = Object.entries(regeln.artikelarten).map(([art, zeilen]) => ({
+      art,
+      zeilen,
+      fehlt: zeilen.filter((z) => !z.some(hat)),
+    }));
+    const erfuellt = arten.filter((a) => a.fehlt.length === 0);
+    // Angefangen ist eine Art, wenn ein Tag auf sie hinweist, der nicht nur die Grösse nennt.
+    const begonnen = arten.filter((a) => a.zeilen.some((z) => !z.includes('Grösse') && z.some(hat)));
+    if (!erfuellt.length) {
+      if (begonnen.length) {
+        for (const a of begonnen) funde.push({ art: 'Tag fehlt', text: a.fehlt.map(zeile).join(', ') });
+      } else if (hat('Grösse')) {
+        funde.push({ art: 'Tag fehlt', text: 'Kleidung_ oder Lingerie_' });
+      } else {
+        funde.push({ art: 'Tag fehlt', text: 'Art: Acc_, Kleidung_/Lingerie_ mit Grösse_, Schuh_ oder Technik_' });
+      }
+    }
+    if (begonnen.length > 1) {
+      funde.push({ art: 'Widerspruch', text: `Mehrere Artikelarten: ${begonnen.map((a) => a.art).join(', ')}` });
+    }
+
+    for (const name of regeln.hoechstensEines) {
+      const doppelt = tags.filter((tag) => bereich(tag) === name);
+      if (doppelt.length > 1) funde.push({ art: 'Widerspruch', text: doppelt.join(' und ') });
+    }
+    for (const allein of regeln.alleine) {
+      const andere = tags.filter((tag) => tag !== allein && bereich(tag) === bereich(allein));
+      if (tags.includes(allein) && andere.length) {
+        funde.push({ art: 'Widerspruch', text: `${allein} und ${andere.join(', ')}` });
+      }
+    }
+    for (const tag of tags) {
+      if (regeln.offen.test(tag)) funde.push({ art: 'Offen', text: tag });
+    }
+    return funde;
+  }
+
+  function checkTexts(item, regeln) {
+    const funde = [];
+    const name = item.name.trim();
+    const description = (item.description || '').trim();
+    if (!description) funde.push({ art: 'Text', text: 'Beschreibung fehlt' });
+    else if (description.length < regeln.mindestLaenge || description.toLowerCase() === name.toLowerCase()) {
+      funde.push({ art: 'Text', text: 'Beschreibung sagt nichts Zusätzliches' });
+    }
+    for (const gruppe of regeln.texte) {
+      const treffer = [];
+      for (const muster of gruppe.muster) {
+        for (const feld of [name, description]) {
+          const match = new RegExp(muster, 'iu').exec(feld);
+          if (match) treffer.push(match[0]);
+        }
+      }
+      // Treffer, die schon in einem längeren stecken, nicht wiederholen.
+      const kurz = [...new Set(treffer)].filter((t) => !treffer.some((u) => u !== t && u.includes(t)));
+      if (kurz.length) funde.push({ art: 'Text', text: `${gruppe.titel}: «${kurz.join('», «')}»` });
+    }
+    return funde;
+  }
+
+  /** Name und Tags dürfen sich bei Grösse und Farbe nicht widersprechen. */
+  function checkNameAgainstTags(item, regeln) {
+    const funde = [];
+    const sizeTags = item.tags.filter((tag) => bereich(tag) === 'Grösse').map((tag) => tag.slice('Grösse_'.length));
+    const inName = /Grösse (S\/M|XS\/S|XXL|XL|XS|S|M|L)(?![\p{L}])/u.exec(item.name)?.[1].split('/');
+    if (inName && sizeTags.length && !inName.some((size) => sizeTags.includes(size))) {
+      funde.push({ art: 'Widerspruch', text: `Name nennt Grösse ${inName.join('/')}, Tag Grösse_${sizeTags.join(', ')}` });
+    }
+    const colourTags = item.tags.filter((tag) => bereich(tag) === 'Farbe');
+    const named = Object.entries(regeln.farben).filter(([word]) =>
+      new RegExp(`(?<![\\p{L}])${word}(e[mnrs]?)?(?![\\p{L}])`, 'iu').test(item.name),
+    );
+    if (colourTags.length && named.length && !named.some(([, tag]) => colourTags.includes(tag))) {
+      funde.push({
+        art: 'Widerspruch',
+        text: `Name nennt ${named.map(([word]) => word).join(', ')}, Tag ${colourTags.join(', ')}`,
+      });
+    }
+    return funde;
+  }
+
+  /**
+   * items: {id, name, description, tags: [Namen], hasPhoto, hasLocation}
+   * Liefert nur Artikel mit Funden, die mit den meisten zuerst.
+   */
+  function check(items, regeln) {
+    const names = new Map();
+    const key = (item) => item.name.trim().toLowerCase();
+    for (const item of items) names.set(key(item), (names.get(key(item)) || 0) + 1);
+    return items
+      .map((item) => {
+        const funde = [
+          ...checkTags(item.tags, regeln),
+          ...checkNameAgainstTags(item, regeln),
+          ...checkTexts(item, regeln),
+        ];
+        if (!item.hasPhoto) funde.push({ art: 'Fehlt', text: 'Kein Foto' });
+        if (!item.hasLocation) funde.push({ art: 'Fehlt', text: 'Kein Lagerort' });
+        if (names.get(key(item)) > 1) funde.push({ art: 'Doppelt', text: `Name kommt ${names.get(key(item))}× vor` });
+        return { item, funde };
+      })
+      .filter((result) => result.funde.length)
+      .sort((a, b) => b.funde.length - a.funde.length || a.item.name.localeCompare(b.item.name, 'de'));
+  }
+
+  /** Artikel aus der Listenantwort der API. */
+  const fromApi = (entity) => ({
+    id: entity.id,
+    name: entity.name,
+    description: entity.description,
+    tags: (entity.tags || []).map((tag) => tag.name),
+    hasPhoto: Boolean(entity.imageId),
+    hasLocation: Boolean(entity.parent),
+    thumbnail: entity.thumbnailId || entity.imageId || null,
+  });
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { check, fromApi };
+    return;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Oberfläche
+  // ---------------------------------------------------------------------------
+
+  const CSS = `
+    :host { all: initial; font: 14px system-ui, sans-serif; color: #111; }
+    button { font: inherit; padding: 8px 14px; border: 1px solid #888; border-radius: 6px; background: #fff; cursor: pointer; }
+    .launcher { position: fixed; right: 16px; bottom: 68px; z-index: 2147483000; }
+    .panel { position: fixed; inset: 0; z-index: 2147483001; background: #f4f4f5; overflow: auto; padding: 16px; }
+    header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; max-width: 900px; margin: 0 auto 12px; }
+    h1 { font-size: 18px; margin: 0; }
+    header select { font: inherit; padding: 6px; }
+    header .spacer { flex: 1; }
+    article { display: flex; gap: 12px; max-width: 900px; margin: 0 auto 8px; padding: 12px; background: #fff; border-radius: 8px; }
+    article img { width: 120px; height: 120px; object-fit: contain; flex: none; background: #eee; }
+    article h2 { font-size: 15px; margin: 0 0 4px; }
+    article p { margin: 4px 0; white-space: pre-wrap; }
+    ul { margin: 6px 0; padding-left: 18px; color: #9a3412; }
+    .tags { color: #555; font-size: 12px; }
+  `;
+
+  const el = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  };
+
+  /** Lesender Zugriff auf Homebox, mit der in der Oberfläche gewählten Sammlung. */
+  async function request(path) {
+    let tenant = null;
+    try {
+      tenant = JSON.parse(localStorage.getItem('homebox/preferences/location'))?.collectionId || null;
+    } catch {
+      // Ohne gewählte Sammlung nimmt Homebox die Standardsammlung.
+    }
+    const response = await fetch(`/api/v1${path}`, {
+      credentials: 'same-origin',
+      headers: tenant ? { 'X-Tenant': tenant } : {},
+    });
+    if (response.status === 401) throw new Error('Bitte zuerst in Homebox anmelden.');
+    if (!response.ok) throw new Error(`Homebox antwortet mit Fehler ${response.status}.`);
+    return response;
+  }
+
+  function openPanel(root, regeln, close) {
+    const list = el('main');
+    const status = el('span', { textContent: 'Lade Artikel …' });
+    const filter = el('select');
+    const reload = el('button', { textContent: 'Neu prüfen' });
+    const closeButton = el('button', { textContent: 'Schliessen' });
+    const panel = el(
+      'div',
+      { className: 'panel' },
+      el(
+        'header',
+        {},
+        el('h1', { textContent: 'Qualitätsprüfung' }),
+        el('small', { textContent: `${VERSION} (${STAND}), nur lesend` }),
+        el('span', { className: 'spacer' }),
+        filter,
+        reload,
+        closeButton,
+      ),
+      el('header', {}, status),
+      list,
+    );
+    root.append(panel);
+
+    let results = [];
+    let total = 0;
+    const images = [];
+    const observer = new IntersectionObserver((entries) => {
+      for (const { isIntersecting, target } of entries) {
+        if (!isIntersecting) continue;
+        observer.unobserve(target);
+        request(`/entities/${target.dataset.id}/attachments/${target.dataset.attachment}`)
+          .then((response) => response.blob())
+          .then((blob) => {
+            target.src = URL.createObjectURL(blob);
+            images.push(target.src);
+          })
+          .catch(() => {
+            target.alt = 'Foto nicht ladbar';
+          });
+      }
+    });
+
+    const card = ({ item, funde }) => {
+      const img = el('img', { alt: item.thumbnail ? '' : 'kein Foto' });
+      if (item.thumbnail) {
+        Object.assign(img.dataset, { id: item.id, attachment: item.thumbnail });
+        observer.observe(img);
+      }
+      return el(
+        'article',
+        {},
+        img,
+        el(
+          'div',
+          {},
+          // Neuer Tab, damit die Liste beim Korrigieren stehen bleibt.
+          el('h2', {}, el('a', { href: `/item/${item.id}`, target: '_blank', rel: 'noopener', textContent: item.name })),
+          el('div', { className: 'tags', textContent: item.tags.join(' · ') }),
+          el('p', { textContent: item.description }),
+          el('ul', {}, ...funde.map((f) => el('li', { textContent: `${f.art}: ${f.text}` }))),
+        ),
+      );
+    };
+
+    const show = () => {
+      observer.disconnect();
+      const shown = results.filter((r) => !filter.value || r.funde.some((f) => f.art === filter.value));
+      status.textContent = `${shown.length} angezeigt, ${results.length} von ${total} Artikeln mit Funden`;
+      list.replaceChildren(...shown.map(card));
+    };
+
+    const load = async () => {
+      reload.disabled = true;
+      status.textContent = 'Lade Artikel …';
+      try {
+        const { items } = await (await request('/entities?isLocation=false&orderBy=name')).json();
+        total = items.length;
+        results = check(items.map(fromApi), regeln);
+        const chosen = filter.value;
+        const arten = [...new Set(results.flatMap((r) => r.funde.map((f) => f.art)))].sort();
+        filter.replaceChildren(
+          el('option', { value: '', textContent: 'Alle Funde' }),
+          ...arten.map((art) => el('option', { value: art, textContent: art })),
+        );
+        filter.value = arten.includes(chosen) ? chosen : '';
+        show();
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        reload.disabled = false;
+      }
+    };
+
+    filter.onchange = show;
+    reload.onclick = load;
+    closeButton.onclick = () => {
+      observer.disconnect();
+      images.forEach((url) => URL.revokeObjectURL(url));
+      panel.remove();
+      close();
+    };
+    load();
+  }
+
+  function start() {
+    // Vom Server eingebunden und zusätzlich in Tampermonkey: nur einmal starten.
+    if (document.getElementById('samla-qs')) return;
+    const regeln = globalThis.samlaQsRegeln;
+    if (!regeln) {
+      console.error('SAMLA-Qualitätsprüfung: samla-qs-regeln.js ist nicht geladen.');
+      return;
+    }
+    const host = el('div', { id: 'samla-qs' });
+    const root = host.attachShadow({ mode: 'open' });
+    for (const type of ['keydown', 'keyup', 'keypress']) host.addEventListener(type, (e) => e.stopPropagation());
+    const open = el('button', { textContent: 'Prüfen' });
+    const launcher = el('div', { className: 'launcher' }, open);
+    root.append(el('style', { textContent: CSS }), launcher);
+    document.body.append(host);
+    open.onclick = () => {
+      launcher.hidden = true;
+      openPanel(root, regeln, () => {
+        launcher.hidden = false;
+      });
+    };
+  }
+
+  start();
+})();

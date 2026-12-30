@@ -1,0 +1,82 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const regeln = require('../src/samla-qs-regeln.js');
+const { check, fromApi } = require('../src/samla-qs.user.js');
+
+const item = (over = {}) => ({
+  id: '1',
+  name: 'Rock',
+  description: 'Schwarzer Rock aus geripptem Stoff.',
+  tags: ['Besitzer_Marcel', 'Farbe_Schwarz', 'Grösse_S', 'Kleidung_Rock'],
+  hasPhoto: true,
+  hasLocation: true,
+  ...over,
+});
+const funde = (over) => (check([item(over)], regeln)[0]?.funde || []).map((f) => `${f.art}: ${f.text}`);
+const tags = (...list) => funde({ tags: ['Besitzer_Marcel', 'Farbe_Schwarz', ...list] });
+
+test('ein vollständiger Artikel hat keine Funde', () => {
+  assert.deepEqual(funde(), []);
+  assert.deepEqual(tags('Acc_Brille'), []);
+  assert.deepEqual(tags('Schuh_37'), []);
+  assert.deepEqual(tags('Technik_Stativ'), []);
+  assert.deepEqual(tags('Grösse_S', 'Lingerie_BH'), []);
+});
+
+test('fehlende Pflicht-Tags werden gemeldet', () => {
+  assert.deepEqual(funde({ tags: ['BesitzerXXX_zu_bestimmen', 'Acc_Brille'] }), [
+    'Tag fehlt: Besitzer_',
+    'Tag fehlt: Farbe_',
+    'Offen: BesitzerXXX_zu_bestimmen',
+  ]);
+  assert.deepEqual(tags('Kleidung_Rock'), ['Tag fehlt: Grösse_']);
+  assert.deepEqual(tags('Grösse_S'), ['Tag fehlt: Kleidung_ oder Lingerie_']);
+  assert.match(tags()[0], /^Tag fehlt: Art:/);
+});
+
+test('widersprüchliche Tags werden gemeldet', () => {
+  assert.deepEqual(tags('Acc_Brille', 'Technik_Stativ'), ['Widerspruch: Mehrere Artikelarten: Accessoire, Technik']);
+  assert.deepEqual(tags('Acc_Brille', 'Länge_Kurz', 'Länge_Lang'), ['Widerspruch: Länge_Kurz und Länge_Lang']);
+  assert.deepEqual(tags('Acc_Brille', 'Grösse_Unisize', 'Grösse_M'), ['Widerspruch: Grösse_Unisize und Grösse_M']);
+});
+
+test('Name und Tags müssen bei Grösse und Farbe zusammenpassen', () => {
+  assert.deepEqual(funde({ name: 'Rock, Grösse M' }), ['Widerspruch: Name nennt Grösse M, Tag Grösse_S']);
+  assert.deepEqual(funde({ name: 'Rock, Grösse XS/S' }), []);
+  assert.deepEqual(funde({ name: 'Roter Rock' }), ['Widerspruch: Name nennt rot, Tag Farbe_Schwarz']);
+  assert.deepEqual(funde({ name: 'Rotlicht-Rock' }), []);
+  assert.deepEqual(funde({ name: 'Weisse Bluse' }), ['Widerspruch: Name nennt weiss, Tag Farbe_Schwarz']);
+});
+
+test('typische KI-Formulierungen werden gefunden', () => {
+  for (const text of [
+    'Schwarzer Rock, hängt an einem Kleiderbügel.',
+    'Die Shorts sind an einem Holzkleiderbügel aufgehängt.',
+    'Sie liegt auf einer Holzspanplatte.',
+    'Black mini skirt, worn by a model.',
+    'Die Grösse S ist im Text auf dem Blatt angegeben.',
+    'Material wirkt wie Baumwolle.',
+    'Weißer Rock mit Spitze am Saum.',
+  ]) {
+    assert.ok(funde({ description: text }).some((f) => f.startsWith('Text:')), text);
+  }
+  assert.deepEqual(funde({ description: 'Schwarze Leggings mit sichtbaren Nähten.' }), []);
+});
+
+test('fehlende Angaben und doppelte Namen', () => {
+  assert.deepEqual(funde({ description: '', hasPhoto: false, hasLocation: false }), [
+    'Text: Beschreibung fehlt',
+    'Fehlt: Kein Foto',
+    'Fehlt: Kein Lagerort',
+  ]);
+  assert.equal(check([item(), item({ id: '2' })], regeln)[0].funde[0].text, 'Name kommt 2× vor');
+});
+
+test('API-Antwort wird übersetzt', () => {
+  const result = fromApi({ id: 'a', name: 'n', description: '', tags: [{ name: 'Farbe_Rot' }], parent: { id: 'b' } });
+  assert.deepEqual(result.tags, ['Farbe_Rot']);
+  assert.equal(result.hasLocation, true);
+  assert.equal(result.hasPhoto, false);
+});

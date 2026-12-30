@@ -2,6 +2,7 @@
   "name": "homebox-addon",
   "private": true,
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "qs": "node scripts/qs-check.js"
   }
 }
