@@ -6,7 +6,7 @@ Der Knopf **Prüfen** listet Artikel mit fehlenden oder widersprüchlichen Tags,
 Text, ohne Foto oder Lagerort und mit doppelten Namen. Ein Klick auf das Vorschaubild zeigt alle Fotos gross (blättern mit den Pfeiltasten, schliessen mit Esc).
 Mit **✎** lassen sich Name und Beschreibung an Ort und Stelle ändern.
 Tags lassen sich direkt in der Liste ändern: fehlende per Klick ergänzen, vorhandene mit **×**
-entfernen. Das wird sofort gespeichert. Ein Besitzer ersetzt dabei `BesitzerXXX_…`.
+entfernen. Die `XXX_`-Marker haben eigene Knöpfe. Das wird sofort gespeichert. Ein Besitzer ersetzt dabei `BesitzerXXX_…`.
 **ß → ss** ersetzt nach Rückfrage das «ß» in
 Name und Beschreibung; mehr ändert die Prüfung nicht. Der Haken **Besitzer-Warnungen** blendet fehlende und noch zu
 klärende Besitzer aus. Vorerst läuft sie nur lokal, der Server

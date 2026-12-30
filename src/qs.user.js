@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Qualitätsprüfung für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      0.6.0
+// @version      0.6.1
 // @description  Listet Artikel mit fehlenden oder widersprüchlichen Tags und typischen KI-Fehlern im Text.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -14,8 +14,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '0.6.0';
-  const STAND = '30.12.2026 21:39';
+  const VERSION = '0.6.1';
+  const STAND = '30.12.2026 21:45';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -515,6 +515,15 @@
           return el('div', { className: 'row' }, el('span', { textContent: label }), ...buttons);
         });
 
+      // Marker für offene Arbeit sind auf jeder Karte mit einem Klick erreichbar; entfernt werden sie mit ×.
+      const markers = free
+        .filter((tag) => regeln.offen.test(tag.name))
+        .map((tag) => {
+          const button = el('button', { textContent: `+ ${tag.name}`, title: `${tag.name} hinzufügen` });
+          button.onclick = () => add(tag);
+          return button;
+        });
+
       body.append(
         // Neuer Tab, damit die Liste beim Korrigieren stehen bleibt.
         editable(item, 'name', el('h2', {}, el('a', { href: `/item/${item.id}/edit`, target: '_blank', rel: 'noopener', textContent: item.name }))),
@@ -524,6 +533,7 @@
           ? el('ul', {}, ...funde.map((f) => el('li', { textContent: `${f.art}: ${f.text}` })))
           : el('p', { className: 'done', textContent: '✓ erledigt' }),
         ...suggestions,
+        ...(markers.length ? [el('div', { className: 'row' }, el('span', { textContent: 'Marker' }), ...markers)] : []),
         el('div', { className: 'error' }),
       );
       return body;
