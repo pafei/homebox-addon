@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Qualitätsprüfung für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      0.6.1
+// @version      0.7.0
 // @description  Listet Artikel mit fehlenden oder widersprüchlichen Tags und typischen KI-Fehlern im Text.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -14,8 +14,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '0.6.1';
-  const STAND = '30.12.2026 21:45';
+  const VERSION = '0.7.0';
+  const STAND = '30.12.2026 22:04';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -148,6 +148,23 @@
       }))
       .filter((result) => result.funde.length);
 
+  const ALLE_ARTIKEL = '*';
+
+  /**
+   * Die Zeilen der Liste. art: '' alle mit Funden, ALLE_ARTIKEL auch die ohne (in der Reihenfolge von
+   * items), sonst nur diese Fundart. besitzer: Tag-Name oder ''.
+   */
+  function selectRows(items, results, art, besitzer) {
+    let rows = results;
+    if (art === ALLE_ARTIKEL) {
+      const funde = new Map(results.map((r) => [r.item, r.funde]));
+      rows = items.map((item) => ({ item, funde: funde.get(item) || [] }));
+    } else if (art) {
+      rows = results.filter((r) => r.funde.some((f) => f.art === art));
+    }
+    return besitzer ? rows.filter((r) => r.item.tags.includes(besitzer)) : rows;
+  }
+
   /** Artikel aus der Listenantwort der API. */
   const fromApi = (entity) => ({
     id: entity.id,
@@ -211,7 +228,7 @@
       .sort((a, b) => Number(Boolean(b.primary)) - Number(Boolean(a.primary)));
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { check, ohneBesitzer, fromApi, hatEszett, eszettUpdate, tagUpdate, compareTags, photosOf, textUpdate };
+    module.exports = { check, ohneBesitzer, fromApi, hatEszett, eszettUpdate, tagUpdate, compareTags, photosOf, textUpdate, selectRows };
     return;
   }
 
@@ -346,6 +363,7 @@
     const list = el('main');
     const status = el('span', { textContent: 'Lade Artikel …' });
     const filter = el('select');
+    const ownerFilter = el('select');
     const reload = el('button', { textContent: 'Neu prüfen' });
     const closeButton = el('button', { textContent: 'Schliessen' });
     const eszett = el('button', { hidden: true });
@@ -363,6 +381,7 @@
         el('span', { className: 'spacer' }),
         besitzerLabel,
         filter,
+        ownerFilter,
         eszett,
         reload,
         closeButton,
@@ -557,10 +576,11 @@
       const arten = [...new Set(active().flatMap((r) => r.funde.map((f) => f.art)))].sort();
       filter.replaceChildren(
         el('option', { value: '', textContent: 'Alle Funde' }),
+        el('option', { value: ALLE_ARTIKEL, textContent: 'Alle Artikel' }),
         ...arten.map((art) => el('option', { value: art, textContent: art })),
       );
-      filter.value = arten.includes(chosen) ? chosen : '';
-      const shown = active().filter((r) => !filter.value || r.funde.some((f) => f.art === filter.value));
+      filter.value = chosen === ALLE_ARTIKEL || arten.includes(chosen) ? chosen : '';
+      const shown = selectRows(items, active(), filter.value, ownerFilter.value);
       count(shown.length);
       list.replaceChildren(...shown.map(card));
     };
@@ -576,6 +596,14 @@
         total = entities.length;
         items = entities.map(fromApi);
         updateEszett();
+        const owner = ownerFilter.value;
+        ownerFilter.replaceChildren(
+          el('option', { value: '', textContent: 'Alle Besitzer' }),
+          ...tags
+            .filter((tag) => /^Besitzer(XXX)?_/.test(tag.name))
+            .map((tag) => el('option', { value: tag.name, textContent: tag.name })),
+        );
+        ownerFilter.value = tags.some((tag) => tag.name === owner) ? owner : '';
         results = check(items, regeln);
         show();
       } catch (error) {
@@ -606,6 +634,7 @@
       if (fehler.length) alert(`Nicht geändert:\n${fehler.join('\n')}`);
     };
     filter.onchange = show;
+    ownerFilter.onchange = show;
     besitzer.onchange = () => {
       localStorage.setItem('homebox-qs/besitzer', besitzer.checked ? 'an' : 'aus');
       show();

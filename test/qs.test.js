@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const regeln = require('../src/qs-regeln.js');
-const { check, ohneBesitzer, fromApi, eszettUpdate, tagUpdate, compareTags, photosOf, textUpdate } = require('../src/qs.user.js');
+const { check, ohneBesitzer, fromApi, eszettUpdate, tagUpdate, compareTags, photosOf, textUpdate, selectRows } = require('../src/qs.user.js');
 
 const item = (over = {}) => ({
   id: '1',
@@ -134,4 +134,17 @@ test('Name oder Beschreibung ändern, ohne fremde Änderungen zu überschreiben'
   assert.equal(update.description, 'Text');
   assert.deepEqual(update.tagIds, ['1']);
   assert.throws(() => textUpdate(entity, 'description', 'früherer Text', 'neu'), /geändert/);
+});
+
+test('Filter nach Fundart und Besitzer, auf Wunsch mit fehlerfreien Artikeln', () => {
+  const gut = item({ id: 'gut', name: 'A' });
+  const offen = item({ id: 'offen', name: 'B', tags: ['BesitzerXXX_zu_bestimmen', 'Acc_Brille', 'Farbe_Rot'] });
+  const items = [gut, offen];
+  const results = check(items, regeln);
+  const ids = (art, besitzer) => selectRows(items, results, art, besitzer).map((r) => r.item.id);
+  assert.deepEqual(ids('', ''), ['offen']);
+  assert.deepEqual(ids('*', ''), ['gut', 'offen']);
+  assert.deepEqual(ids('*', 'Besitzer_Marcel'), ['gut']);
+  assert.deepEqual(ids('', 'BesitzerXXX_zu_bestimmen'), ['offen']);
+  assert.deepEqual(ids('Text', ''), []);
 });
