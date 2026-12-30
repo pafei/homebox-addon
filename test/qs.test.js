@@ -159,3 +159,16 @@ test('gleich benannte Artikel stehen untereinander, auch gegen den Filter', () =
   assert.deepEqual(rows(''), [['a', false], ['c', true], ['b', false]]);
   assert.deepEqual(rows('Besitzer_Marcel'), [['c', false], ['a', true]]);
 });
+
+test('Lagerplätze mit Bedingung verlangen passende Tags', () => {
+  const at = (location, ...extra) =>
+    funde({ location, tags: ['Besitzer_Marcel', 'Farbe_Schwarz', 'Grösse_S', ...extra] }).filter((f) => f.includes('Lagerplatz'));
+  const oben = 'Ziert Oberkörper (bis zu Taille)';
+  assert.deepEqual(at(oben, 'Kleidung_Rock'), [`Tag fehlt: _Top oder _BH (Lagerplatz «${oben}»)`]);
+  assert.deepEqual(at(oben, 'Lingerie_BH'), []);
+  assert.deepEqual(at('Ziert Unter- und Oberkörper (ohne Kleider)', 'Kleidung_Body'), []);
+  assert.equal(at('Ziert Unter- und Oberkörper (ohne Kleider)', 'Kleidung_Top').length, 1);
+  assert.deepEqual(at('Ziert Unterkörper (Taille abwärts)', 'Lingerie_Panty'), []);
+  assert.equal(at('Ziert Unterkörper (Taille abwärts)', 'Kleidung_Top').length, 1);
+  assert.deepEqual(at('Box_42_S', 'Kleidung_Top'), []);
+});

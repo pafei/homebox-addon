@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Qualitätsprüfung für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      0.9.0
+// @version      0.10.0
 // @description  Listet Artikel mit fehlenden oder widersprüchlichen Tags und typischen KI-Fehlern im Text.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -14,8 +14,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '0.9.0';
-  const STAND = '30.12.2026 22:25';
+  const VERSION = '0.10.0';
+  const STAND = '30.12.2026 22:36';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -74,6 +74,20 @@
     return funde;
   }
 
+  const eigenschaft = (tag) => tag.slice(tag.indexOf('_') + 1);
+
+  function checkLocation(item, regeln) {
+    const location = (item.location || '').toLowerCase();
+    return regeln.lagerplaetze
+      .filter((r) => location.includes(r.enthaelt.toLowerCase()))
+      .filter((r) => !item.tags.some((tag) => tag.includes('_') && r.eines.includes(eigenschaft(tag))))
+      .map((r) => ({
+        art: 'Tag fehlt',
+        text: `${r.eines.map((e) => `_${e}`).join(' oder ')} (Lagerplatz «${item.location}»)`,
+        eigenschaften: r.eines,
+      }));
+  }
+
   function checkTexts(item, regeln) {
     const funde = [];
     const name = item.name.trim();
@@ -129,6 +143,7 @@
       .map((item) => {
         const funde = [
           ...checkTags(item.tags, regeln),
+          ...checkLocation(item, regeln),
           ...checkNameAgainstTags(item, regeln),
           ...checkTexts(item, regeln),
         ];
@@ -191,6 +206,8 @@
     tags: (entity.tags || []).map((tag) => tag.name),
     hasPhoto: Boolean(entity.imageId),
     hasLocation: Boolean(entity.parent),
+    location: (entity.location || entity.parent)?.name || '',
+    locationId: (entity.location || entity.parent)?.id || null,
     thumbnail: entity.thumbnailId || entity.imageId || null,
   });
 
@@ -288,6 +305,7 @@
     .row .chip { background: #e4e4e7; border-color: #e4e4e7; }
     .row span { color: #9a3412; min-width: 70px; }
     .done { color: #166534; }
+    .location { font-size: 12px; color: #555; margin: 2px 0; }
     .error { color: #b91c1c; font-weight: 600; }
   `;
 
@@ -567,13 +585,15 @@
       });
       // Je fehlendem Bereich die passenden Tags zum Anklicken; bei vielen als Auswahlliste.
       const suggestions = funde
-        .filter((f) => f.bereiche)
+        .filter((f) => f.bereiche || f.eigenschaften)
         .map((f) => {
-          const options = free.filter((tag) => f.bereiche.includes(bereich(tag.name)));
-          const label = f.bereiche.length > 2 ? 'Art' : f.bereiche.join(' / ');
+          const options = free.filter((tag) =>
+            f.bereiche ? f.bereiche.includes(bereich(tag.name)) : f.eigenschaften.includes(eigenschaft(tag.name)),
+          );
+          const label = !f.bereiche ? 'Lagerplatz' : f.bereiche.length > 2 ? 'Art' : f.bereiche.join(' / ');
           if (options.length > 16) return el('div', { className: 'row' }, el('span', { textContent: label }), choose('wählen …', options, add));
           const buttons = options.map((tag) => {
-            const short = f.bereiche.length === 1 ? tag.name.slice(tag.name.indexOf('_') + 1) : tag.name;
+            const short = f.bereiche?.length === 1 ? tag.name.slice(tag.name.indexOf('_') + 1) : tag.name;
             const button = el('button', { textContent: short, title: `${tag.name} hinzufügen` });
             button.onclick = () => add(tag);
             return button;
@@ -593,6 +613,14 @@
       body.append(
         // Neuer Tab, damit die Liste beim Korrigieren stehen bleibt.
         editable(item, 'name', el('h2', {}, el('a', { href: `/item/${item.id}/edit`, target: '_blank', rel: 'noopener', textContent: item.name }))),
+        el(
+          'div',
+          { className: 'location' },
+          'Lagerplatz: ',
+          item.locationId
+            ? el('a', { href: `/location/${item.locationId}`, target: '_blank', rel: 'noopener', textContent: item.location })
+            : 'keiner',
+        ),
         el('div', { className: 'row' }, ...chips, choose('+ Tag', free, add)),
         editable(item, 'description', el('p', { textContent: item.description })),
         funde.length

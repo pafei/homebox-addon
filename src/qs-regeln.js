@@ -22,6 +22,14 @@
 
     // Bereiche, in denen nur ein Tag sinnvoll ist.
     hoechstensEines: ['Besitzer', 'Länge'],
+    // Lagerplätze mit Bedingung: enthält der Name den Text, braucht es einen Tag mit einer dieser
+    // Eigenschaften (der Teil nach «_», Bereich egal).
+    lagerplaetze: [
+      { enthaelt: 'Ziert Oberkörper', eines: ['Top', 'BH'] },
+      { enthaelt: 'Ziert Unter- und Oberkörper', eines: ['Kleid', 'Set', 'Body'] },
+      { enthaelt: 'Ziert Unterkörper', eines: ['Panty', 'Hose', 'Rock'] },
+    ],
+
     // Dieser Tag schliesst jeden anderen Tag seines Bereichs aus.
     alleine: ['Grösse_Unisize'],
     // Tags, die auf offene Arbeit hinweisen.

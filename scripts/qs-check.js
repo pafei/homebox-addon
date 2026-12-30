@@ -23,7 +23,9 @@ for (const { entity_id, tag_id } of read('tag_entities')) {
 }
 const photos = new Set(read('attachments').filter((a) => a.type === 'photo').map((a) => a.entity_attachments));
 
-const items = read('entities')
+const entities = read('entities');
+const names = new Map(entities.map((e) => [e.id, e.name]));
+const items = entities
   .filter((e) => !locations.has(e.entity_type_entities) && !e.archived)
   .map((e) => ({
     id: e.id,
@@ -32,6 +34,7 @@ const items = read('entities')
     tags: (tags.get(e.id) || []).sort(),
     hasPhoto: photos.has(e.id),
     hasLocation: Boolean(e.entity_children), // Spaltenname von Homebox für den übergeordneten Ort
+    location: names.get(e.entity_children) || '',
   }));
 
 const results = check(items, regeln);
