@@ -22,10 +22,8 @@ npm run qs -- tmp/backupdata bügel      # nur Funde mit diesem Wort, samt Besch
 
 1. `npm run dev` starten und laufen lassen.
 2. http://127.0.0.1:8377/qs-lokal.user.js öffnen und in Tampermonkey installieren.
-3. In Tampermonkey unter **Einstellungen** den Konfigurationsmodus auf **Fortgeschritten** stellen und bei
-   **Externals → Aktualisierungsintervall** **Immer** wählen.
 
-Danach: Datei speichern, Homebox neu laden (allenfalls zweimal).
+Danach: Datei speichern, Homebox neu laden.
 
 ## SAMLA-Etiketten
 
