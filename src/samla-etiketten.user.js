@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.17.0
+// @version      1.18.0
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und Artikel, mit Vorschau beim Bearbeiten einer Box.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.17.0';
-  const STAND = '01.01.2027 00:27';
+  const VERSION = '1.18.0';
+  const STAND = '01.01.2027 00:37';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -441,7 +441,7 @@
     .head { flex-shrink: 0; overflow: hidden; }
     .identity { min-width: 0; flex: 1; }
     /* Logo klein über dem QR-Code, rechtsbündig mit ihm. */
-    .brand { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 1mm; }
+    .brand { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 1.5mm; }
     .logo { display: block; flex-shrink: 0; }
     .eyebrow { font-size: 8pt; letter-spacing: .7pt; font-weight: bold; color: #174e75; }
     .name { font-weight: 800; line-height: 1.05; margin-top: 1mm; overflow-wrap: anywhere; }
@@ -468,12 +468,11 @@
     .tall .name { font-size: 14pt; }
     /* Klein genug, dass es nicht in den 4 mm breiten Rand kommt, den Drucker nicht bedrucken. */
     .tall .logo { width: 13mm; height: 4.1mm; }
-    .tall .brand { gap: .6mm; }
     /* Der QR-Code steht auf der Grundlinie der Zahl, das Logo darf darüber in den Rand ragen. */
     .tall .head, .column .head { overflow: visible; }
     .tall .brand, .column .brand { align-self: flex-end; }
     .tall .brand { margin-bottom: 2.1mm; }
-    .tall .qr { width: 30mm; height: 30mm; flex: 0 0 30mm; }
+    .tall .qr { width: 29mm; height: 29mm; flex: 0 0 29mm; }
     .tall .text { flex: 1; }
     .tall .text, .column .text { border-top: .3mm solid #b5c5d1; padding-top: 2mm; }
     .tall .photos { gap: 4mm; flex-shrink: 0; }
@@ -1041,6 +1040,38 @@
     return canvas.toDataURL('image/jpeg', 0.9);
   }
 
+  /**
+   * Homebox liefert den QR-Code mit weissem Rand. Ohne ihn schliesst der Code bündig mit Logo, Zahl und
+   * Kanten ab; die nötige Ruhezone geben die Abstände auf dem weissen Blatt.
+   */
+  async function trimQr(src) {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+    let [left, top, right, bottom] = [canvas.width, canvas.height, -1, -1];
+    for (let y = 0; y < canvas.height; y++) {
+      for (let x = 0; x < canvas.width; x++) {
+        if (data[(y * canvas.width + x) * 4] >= 128) continue;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+    }
+    if (right < 0) return src;
+    const [width, height] = [right - left + 1, bottom - top + 1];
+    canvas.width = width;
+    canvas.height = height;
+    context.drawImage(image, left, top, width, height, 0, 0, width, height);
+    return canvas.toDataURL('image/png');
+  }
+
   async function measure(src) {
     const image = new Image();
     image.src = src;
@@ -1082,7 +1113,7 @@
       },
       qr: (pagePath) =>
         cached(`qr:${pagePath}`, () =>
-          getDataUrl(`/qrcode?data=${encodeURIComponent(`${location.origin}${pagePath}`)}`),
+          getDataUrl(`/qrcode?data=${encodeURIComponent(`${location.origin}${pagePath}`)}`).then(trimQr),
         ),
       search: (term) =>
         getJson(`/entities?isLocation=false&orderBy=name&page=1&pageSize=50&q=${encodeURIComponent(term)}`),
