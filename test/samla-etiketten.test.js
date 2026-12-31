@@ -154,7 +154,7 @@ test('Etikett M: grosse Nummer, Markdown-Beschriftung, Bilder ohne Unterschrift'
 test('gespeicherter Zustand wird bereinigt', () => {
   assert.deepEqual(core.normalizeState('kaputt'), {
     queue: {}, dimensions: {}, ruler: false, items: {}, itemFormat: 'portrait', mode: 'boxes',
-    overview: { place: null, columns: 5, sub: true, names: false },
+    overview: { places: [], from: null, columns: 5, sub: true, names: false, breaks: false },
   });
   const state = core.normalizeState({
     queue: { a: { short: 9, picks: ['x', 5] }, b: null },
@@ -315,12 +315,19 @@ test('Übersicht: Unterplätze folgen ihrem Platz, Artikel im Baum zählen nicht
     node('e', 'Estrich'),
   ]);
   assert.deepEqual(places.map((p) => p.id), ['e', 'k', 'b2', 't', 'b10']);
-  assert.deepEqual(
-    core.placeGroups(places, 'k', true).map((g) => g.title),
-    ['', 'Box_2_M', 'Box_2_M → Tasche', 'Box_10_S'],
-  );
-  assert.deepEqual(core.placeGroups(places, 'b2', false), [{ id: 'b2', title: '' }]);
-  assert.deepEqual(core.placeGroups(places, 'weg', true), []);
+  const groups = (ids) => core.placeGroups(places, ids);
+  assert.equal(groups(['k', 'b2', 't', 'b10']).title, 'Keller');
+  assert.deepEqual(groups(['k', 'b2', 't', 'b10']).groups.map((g) => g.title), ['', 'Box_2_M', 'Box_2_M → Tasche', 'Box_10_S']);
+  // Ohne gemeinsamen Platz nennt jeder Zwischentitel den ganzen Weg.
+  assert.equal(groups(['t', 'e']).title, '2 Lagerplätze');
+  assert.deepEqual(groups(['t', 'e']).groups.map((g) => g.title), ['Estrich', 'Keller → Box_2_M → Tasche']);
+  assert.deepEqual(groups(['weg']).groups, []);
+
+  const all = core.togglePlace(places, [], 'k', true, true);
+  assert.deepEqual(all, ['k', 'b2', 't', 'b10']);
+  assert.deepEqual(core.togglePlace(places, all, 'b2', false, true), ['k', 'b10']);
+  assert.deepEqual(core.togglePlace(places, all, 'b2', false, false), ['k', 't', 'b10']);
+  assert.deepEqual(core.togglePlace(places, ['b10'], 'e', true, false), ['e', 'b10']);
 });
 
 test('Übersicht: Seiten füllen, Zwischentitel nie allein und auf der Folgeseite wiederholt', () => {
@@ -380,4 +387,18 @@ test('Übersicht: Filtern behält die übergeordneten Plätze als Zusammenhang',
   assert.deepEqual(shown('keller'), ['k', 'a', 't', 'b']);
   assert.deepEqual(shown(' box_2 '), ['(k)', 'b']);
   assert.deepEqual(shown('nichts'), []);
+});
+
+test('Übersicht: ein Lagerplatz wird nur zerschnitten, wenn er grösser als ein Blatt ist', () => {
+  const group = (title, n) => ({ title, items: Array(n).fill({ name: 'a', image: null }) });
+  const shape = (groups, breaks) =>
+    core.paginateOverview(groups, 5, false, breaks).map((page) => page.map((b) => b.heading || b.items.length));
+  // Passt nicht mehr auf die Seite, aber auf eine leere: neue Seite.
+  assert.deepEqual(shape([group('', 15), group('A', 15)]), [[5, 5, 5], ['A', 5, 5, 5]]);
+  // Grösser als ein Blatt und zwei Zeilen frei: beginnt noch hier.
+  assert.deepEqual(shape([group('', 15), group('A', 30)]), [[5, 5, 5, 'A', 5, 5], ['A (Forts.)', 5, 5, 5, 5]]);
+  // Nur eine Zeile frei: neue Seite.
+  assert.deepEqual(shape([group('', 20), group('A', 30)]), [[5, 5, 5, 5], ['A', 5, 5, 5, 5, 5], ['A (Forts.)', 5]]);
+  // Erzwungener Umbruch, leere Plätze erzeugen keine Seite.
+  assert.deepEqual(shape([group('', 5), group('A', 0), group('B', 5)], true), [[5], ['B', 5]]);
 });

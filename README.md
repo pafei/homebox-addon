@@ -144,7 +144,11 @@ Bildschirm. Auf der Seite eines Lagerplatzes geöffnet, ist dieser schon gewähl
 Plätze eingerückt; beim Filtern bleiben die übergeordneten Plätze grau sichtbar.
 
 - 4, 5 (Vorgabe) oder 6 Bilder je Zeile, das sind 16, 25 oder 36 je Blatt.
-- **Mit Unterplätzen** (Vorgabe) folgen auch die Taschen und ihr Inhalt, je mit Zwischentitel.
+- Es lassen sich mehrere Plätze ankreuzen. Mit **Unterplätze mitwählen** (Vorgabe) werden die Taschen
+  mit an- oder abgewählt; ohne den Haken jeder Platz einzeln.
+- Jeder Platz bekommt einen Zwischentitel. Er wird nur zerschnitten, wenn er grösser als ein Blatt ist;
+  sonst beginnt er auf einer neuen Seite, wenn er nicht mehr ganz Platz hat.
+- **Jeder Lagerplatz auf neuer Seite** erzwingt den Umbruch immer.
 - **Namen unter die Bilder** ist wählbar. Ein Artikel ohne Foto erscheint immer mit seinem Namen.
 - Artikel mit dem Tag `XXX_Defekt` tragen oben rechts ein Warndreieck; der Seitenkopf erklärt es.
 - Jedes Bild verweist auf seinen Artikel. In einem gespeicherten PDF bleibt das anklickbar, wenn im

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.14.0
+// @version      1.15.0
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und Artikel, mit Vorschau beim Bearbeiten einer Box.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.14.0';
-  const STAND = '31.12.2026 17:30';
+  const VERSION = '1.15.0';
+  const STAND = '31.12.2026 17:37';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -235,7 +235,8 @@
   function normalizeState(raw) {
     const state = {
       queue: {}, dimensions: {}, ruler: false, items: {}, itemFormat: 'portrait', mode: 'boxes',
-      overview: { place: null, columns: 5, sub: true, names: false },
+      // from: die Lagerplatz-Seite, von der die Auswahl zuletzt vorbelegt wurde.
+      overview: { places: [], from: null, columns: 5, sub: true, names: false, breaks: false },
     };
     if (!raw || typeof raw !== 'object') return state;
     for (const [id, entry] of Object.entries(raw.queue || {})) {
@@ -255,7 +256,9 @@
     if (Object.hasOwn(ITEM_FORMATS, raw.itemFormat)) state.itemFormat = raw.itemFormat;
     if (raw.mode === 'items' || raw.mode === 'overview') state.mode = raw.mode;
     const overview = raw.overview || {};
-    if (typeof overview.place === 'string') state.overview.place = overview.place;
+    if (Array.isArray(overview.places)) state.overview.places = overview.places.filter((id) => typeof id === 'string');
+    if (typeof overview.from === 'string') state.overview.from = overview.from;
+    state.overview.breaks = overview.breaks === true;
     if (OVERVIEW_COLUMNS.includes(overview.columns)) state.overview.columns = overview.columns;
     if (typeof overview.sub === 'boolean') state.overview.sub = overview.sub;
     state.overview.names = overview.names === true;
@@ -745,18 +748,43 @@
     return shown;
   }
 
-  /** Der gewählte Platz und, falls gewünscht, alles darunter; title ist der Weg ab dem gewählten Platz. */
-  function placeGroups(places, id, withSub) {
-    const root = places.find((place) => place.id === id);
-    if (!root) return [];
-    const depth = root.parents.length;
-    const start = places.indexOf(root);
-    const below = [];
-    for (let i = start + 1; withSub && i < places.length && places[i].parents.length > depth; i++) below.push(places[i]);
-    return [
-      { id: root.id, title: '' },
-      ...below.map((place) => ({ id: place.id, title: [...place.parents.slice(depth + 1), place.name].join(' → ') })),
-    ];
+  /** Die Kennungen eines Platzes und aller Plätze darunter. */
+  function subtreeIds(places, id) {
+    const start = places.findIndex((place) => place.id === id);
+    if (start < 0) return [];
+    let end = start + 1;
+    while (end < places.length && places[end].parents.length > places[start].parents.length) end++;
+    return places.slice(start, end).map((place) => place.id);
+  }
+
+  /** Die neue Auswahl nach einem Klick; withSub wählt die Unterplätze gleich mit (an oder ab). */
+  function togglePlace(places, selected, id, on, withSub) {
+    const ids = new Set(selected);
+    for (const each of withSub ? subtreeIds(places, id) : [id]) {
+      if (on) ids.add(each);
+      else ids.delete(each);
+    }
+    return places.filter((place) => ids.has(place.id)).map((place) => place.id);
+  }
+
+  /**
+   * Die gewählten Plätze in der Reihenfolge des Baums. Liegen alle unter dem ersten, heisst die Übersicht
+   * wie dieser und die Zwischentitel sind der Weg ab dort; sonst nennen sie den ganzen Weg.
+   */
+  function placeGroups(places, ids) {
+    const selected = places.filter((place) => ids.includes(place.id));
+    if (!selected.length) return { title: '', groups: [] };
+    const [first] = selected;
+    const below = new Set(subtreeIds(places, first.id));
+    const common = selected.every((place) => below.has(place.id));
+    const from = common ? first.parents.length + 1 : 0;
+    return {
+      title: common ? first.name : `${selected.length} Lagerplätze`,
+      groups: selected.map((place) => ({
+        id: place.id,
+        title: common && place === first ? '' : [...place.parents.slice(from), place.name].join(' → '),
+      })),
+    };
   }
 
   /** Masse einer Bildzelle; die meisten Fotos sind 3:4 hoch. */
@@ -767,27 +795,39 @@
   }
 
   /**
-   * Verteilt Zwischentitel und Bildzeilen auf Seiten. groups: [{ title, items }].
-   * Ein Titel steht nie allein unten und wird auf der Folgeseite mit «(Forts.)» wiederholt.
+   * Verteilt Zwischentitel und Bildzeilen auf Seiten. groups: [{ title, items }], ein Eintrag je Lagerplatz.
+   * Ein Platz folgt direkt, wenn er ganz auf die Seite passt. Sonst beginnt er auf einer neuen. Ist er
+   * grösser als ein Blatt, beginnt er noch hier, sofern zwei Zeilen Platz haben, und läuft mit «(Forts.)»
+   * weiter. breaks: jeder Platz beginnt auf einer neuen Seite.
    */
-  function paginateOverview(groups, columns, names) {
+  function paginateOverview(groups, columns, names, breaks = false) {
     const { height, margin, top, gap, heading } = OVERVIEW;
     const available = height - top - margin - 1;
     const row = overviewCell(columns, names).height;
     const pages = [];
-    let used = Infinity;
+    let used = 0;
+    const newPage = () => {
+      pages.push([]);
+      used = 0;
+    };
     for (const { title, items } of groups) {
+      if (!items.length) continue;
+      const titleHeight = title ? heading + gap : 0;
+      const rows = Math.ceil(items.length / columns);
+      const whole = titleHeight + rows * (row + gap) - gap;
+      const split = whole > available;
+      const needed = split ? titleHeight + 2 * row + gap : whole;
+      if (!pages.length || breaks || used + needed > available) newPage();
       for (let i = 0; i < items.length; i += columns) {
         let titled = Boolean(title) && i === 0;
-        if (used + (titled ? heading + gap : 0) + row > available) {
-          pages.push([]);
-          used = 0;
+        if (used + (titled ? titleHeight : 0) + row > available) {
+          newPage();
           titled = Boolean(title);
         }
         const page = pages[pages.length - 1];
         if (titled) {
           page.push({ heading: i ? `${title} (Forts.)` : title });
-          used += heading + gap;
+          used += titleHeight;
         }
         page.push({ items: items.slice(i, i + columns) });
         used += row + gap;
@@ -868,6 +908,7 @@
     flattenPlaces,
     filterPlaces,
     placeGroups,
+    togglePlace,
     paginateOverview,
     overviewDocumentHtml,
     VERSION,
@@ -1115,8 +1156,8 @@
     .boxes label:hover { background: #f0f5f8; }
     .boxes span { white-space: nowrap; }
     .places { max-height: 50vh; }
-    .places span:last-child { color: inherit; }
-    .places span.context { color: #526172; opacity: .7; }
+    .boxes.places span:last-child { color: inherit; }
+    .boxes.places span.context { color: #526172; opacity: .7; }
     .boxes span:last-child { overflow: hidden; text-overflow: ellipsis; color: #526172; }
     .entry { border: 1px solid #ccd4dd; border-radius: 6px; padding: 8px; margin-bottom: 8px; }
     .entry strong { flex: 1; font-size: 14px; }
@@ -1576,22 +1617,30 @@
     const search = el('input', { className: 'search', type: 'search', placeholder: 'Lagerplätze filtern …' });
     const list = el('div', { className: 'boxes places' });
 
+    const count = el('span', { className: 'hint' });
+    const clear = el('button', { textContent: 'Auswahl leeren' });
+    clear.onclick = () => {
+      options.places = [];
+      changed();
+    };
+
     function renderList() {
       const scroll = list.scrollTop;
       list.replaceChildren(
         ...filterPlaces(places, search.value).map(({ place, context }) => {
-          const radio = el('input', { type: 'radio', name: 'place', checked: place.id === options.place });
-          radio.onchange = () => {
-            options.place = place.id;
-            changed({ lists: false });
+          const check = el('input', { type: 'checkbox', checked: options.places.includes(place.id) });
+          check.onchange = () => {
+            options.places = togglePlace(places, options.places, place.id, check.checked, options.sub);
+            changed();
           };
-          const label = el('label', {}, radio, el('span', { textContent: place.name, className: context ? 'context' : '' }));
+          const label = el('label', {}, check, el('span', { textContent: place.name, className: context ? 'context' : '' }));
           label.style.paddingLeft = `${8 + place.parents.length * 20}px`;
           label.title = [...place.parents, place.name].join(' → ');
           return label;
         }),
       );
       list.scrollTop = scroll;
+      count.textContent = `${options.places.length} gewählt`;
     }
 
     const columns = el(
@@ -1621,25 +1670,33 @@
         el('h2', { textContent: 'Lagerplatz' }),
         search,
         list,
+        el('div', { className: 'row' }, clear, count),
+        checkbox('sub', 'Unterplätze (z. B. Taschen) mitwählen'),
         el('h2', { textContent: 'Darstellung' }),
         columns,
-        checkbox('sub', 'Mit Unterplätzen (z. B. Taschen)'),
         checkbox('names', 'Namen unter die Bilder'),
+        checkbox('breaks', 'Jeder Lagerplatz auf neuer Seite'),
         el('p', { className: 'hint', textContent: 'Oben links bleibt Platz zum Zusammenheften.' }),
       ),
-      empty: 'Einen Lagerplatz mit Artikeln wählen.',
+      empty: 'Lagerplätze mit Artikeln wählen.',
       refresh: renderList,
       async load() {
         places = flattenPlaces(await (await request('/entities/tree')).json());
-        if (places.some((place) => place.id === currentPlace)) options.place = currentPlace;
+        const known = new Set(places.map((place) => place.id));
+        options.places = options.places.filter((id) => known.has(id));
+        // Auf einer anderen Lagerplatz-Seite geöffnet: mit diesem Platz beginnen.
+        if (known.has(currentPlace) && options.from !== currentPlace) {
+          options.places = togglePlace(places, [], currentPlace, true, options.sub);
+          options.from = currentPlace;
+          saveState(state);
+        }
         renderList();
         list.querySelector('input:checked')?.scrollIntoView({ block: 'nearest' });
       },
       async build(isStale) {
-        const place = places.find((p) => p.id === options.place);
-        if (!place) return null;
+        const selection = placeGroups(places, options.places);
         const groups = [];
-        for (const group of placeGroups(places, place.id, options.sub)) {
+        for (const group of selection.groups) {
           groups.push({ title: group.title, items: await repository.items(group.id) });
           if (isStale()) return null;
         }
@@ -1680,10 +1737,11 @@
           })),
           options.columns,
           options.names,
+          options.breaks,
         );
         return {
           html: overviewDocumentHtml({
-            title: place.name,
+            title: selection.title,
             info: `${all.length} Artikel · ${new Date().toLocaleDateString('de-CH')}`,
             pages,
             columns: options.columns,
