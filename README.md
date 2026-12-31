@@ -1,5 +1,9 @@
 # homebox-addon
 
+Die Knöpfe **Etiketten**, **Prüfen** und **+ Druckliste** stehen gemeinsam in einer kleinen Leiste unten
+rechts. Ist sie im Weg, lässt sie sich am Griff **⠿** verschieben; die Stelle bleibt in diesem Browser
+gespeichert. Ein Doppelklick auf den Griff setzt sie zurück.
+
 ## Qualitätsprüfung
 
 Der Knopf **Prüfen** listet Artikel mit fehlenden oder widersprüchlichen Tags, typischen KI-Fehlern im
@@ -13,7 +17,7 @@ Name und Beschreibung; mehr ändert die Prüfung nicht. Der Haken **Besitzer-War
 klärende Besitzer aus.
 
 **Auf dem Server:** Sie wird mit den Etiketten eingebunden (siehe unten), der Knopf **Prüfen** steht
-unten rechts. Erstmals nach `git -C addon pull` zusätzlich `docker compose restart homebox-addon`, weil
+in der Leiste. Erstmals nach `git -C addon pull` zusätzlich `docker compose restart homebox-addon`, weil
 sich `deploy/nginx.conf` geändert hat. Die lokale Entwicklungsversion hat Vorrang vor der vom Server.
 
 **Regeln ändern:** [`src/qs-regeln.js`](src/qs-regeln.js).
@@ -35,7 +39,8 @@ Danach: Datei speichern, Homebox neu laden.
 
 ## SAMLA-Etiketten
 
-Userscript für [Homebox](https://github.com/sysadminsmedia/homebox), das zwei Arten von Etiketten druckt:
+Userscript für [Homebox](https://github.com/sysadminsmedia/homebox), das zwei Arten von Etiketten und eine
+Bildübersicht je Lagerplatz druckt:
 
 - **Boxen:** grosse Boxnummer, Name, Lagerpfad, Beschreibung, Fotos und QR-Code.
 - **Artikel** (z. B. Kleider): grosses Foto, Name, Tags, Beschreibung und QR-Code auf einem halben A4-Blatt.
@@ -50,7 +55,7 @@ Homebox-Image bleibt unverändert, die Benutzer brauchen nichts zu installieren.
 2. Aus [`deploy/docker-compose.yml`](deploy/docker-compose.yml) den Dienst `homebox-addon` übernehmen.
 3. `docker compose up -d`
 4. Im Cloudflare-Tunnel das Ziel von `http://homebox:7745` auf `http://homebox-addon:7745` ändern.
-5. Homebox neu laden. Unten rechts erscheint der Knopf **Etiketten**.
+5. Homebox neu laden. Unten rechts erscheint die Leiste mit dem Knopf **Etiketten**.
 
 **Aktualisieren:** `git -C addon pull`, ein Neustart ist nicht nötig. Hat sich `deploy/nginx.conf`
 geändert, zusätzlich `docker compose restart homebox-addon`. Der Stand von `main` ist damit der Stand
@@ -68,7 +73,7 @@ nicht zusätzlich.
    Erweiterung **„Nutzerscripts zulassen“** einschalten.
 2. In Tampermonkey ein neues Skript anlegen, den Inhalt von
    [`src/samla-etiketten.user.js`](src/samla-etiketten.user.js) einfügen und speichern.
-3. Homebox neu laden. Unten rechts erscheint der Knopf **Etiketten**.
+3. Homebox neu laden. Unten rechts erscheint die Leiste mit dem Knopf **Etiketten**.
 
 Das Skript nutzt die bestehende Anmeldung bei Homebox und Cloudflare Access. Ein API-Schlüssel ist
 nicht nötig.
@@ -131,6 +136,18 @@ Das Skript liest die Eingabefelder nur. Baut Homebox die Seite einmal anders auf
 - Gedruckt wird das Hauptfoto. Lange Beschreibungen werden kleiner gesetzt; passt der Text trotzdem
   nicht, warnt der Dialog.
 - Halbiert wird entlang der zwei Schnittzeichen in der Blattmitte, Skalierung **100 %**.
+
+### Übersicht eines Lagerplatzes
+
+Der Reiter **Übersicht** druckt alle Bilder eines Lagerplatzes dicht auf A4 hoch, zum Nachschlagen ohne
+Bildschirm. Auf der Seite eines Lagerplatzes geöffnet, ist dieser schon gewählt.
+
+- 4, 5 (Vorgabe) oder 6 Bilder je Zeile, das sind 16, 25 oder 36 je Blatt.
+- **Mit Unterplätzen** (Vorgabe) folgen auch die Taschen und ihr Inhalt, je mit Zwischentitel.
+- **Namen unter die Bilder** ist wählbar. Ein Artikel ohne Foto erscheint immer mit seinem Namen.
+- Jedes Blatt nennt Lagerplatz und Seitenzahl; die Ecke oben links bleibt zum Zusammenheften frei.
+
+Drucken mit Skalierung **100 %**, Kopf- und Fusszeilen aus.
 
 ### Boxen drucken
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.10.1
+// @version      1.11.0
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und Artikel, mit Vorschau beim Bearbeiten einer Box.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.10.1';
-  const STAND = '13.12.2026 19:30';
+  const VERSION = '1.11.0';
+  const STAND = '31.12.2026 16:31';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -233,7 +233,10 @@
 
   /** Liest den gespeicherten Zustand und verwirft alles, was nicht passt. */
   function normalizeState(raw) {
-    const state = { queue: {}, dimensions: {}, ruler: false, items: {}, itemFormat: 'portrait', mode: 'boxes' };
+    const state = {
+      queue: {}, dimensions: {}, ruler: false, items: {}, itemFormat: 'portrait', mode: 'boxes',
+      overview: { place: null, columns: 5, sub: true, names: false },
+    };
     if (!raw || typeof raw !== 'object') return state;
     for (const [id, entry] of Object.entries(raw.queue || {})) {
       if (!entry || typeof entry !== 'object') continue;
@@ -250,7 +253,12 @@
       state.items[id] = clamp(copies, 1, MAX_COPIES, 1);
     }
     if (Object.hasOwn(ITEM_FORMATS, raw.itemFormat)) state.itemFormat = raw.itemFormat;
-    if (raw.mode === 'items') state.mode = 'items';
+    if (raw.mode === 'items' || raw.mode === 'overview') state.mode = raw.mode;
+    const overview = raw.overview || {};
+    if (typeof overview.place === 'string') state.overview.place = overview.place;
+    if (OVERVIEW_COLUMNS.includes(overview.columns)) state.overview.columns = overview.columns;
+    if (typeof overview.sub === 'boolean') state.overview.sub = overview.sub;
+    state.overview.names = overview.names === true;
     return state;
   }
 
@@ -688,7 +696,139 @@
     return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Artikel</title><style>${itemCss(ITEM_FORMATS[format])}</style></head><body class="${format}">${body}</body></html>`;
   }
 
+  // ---------------------------------------------------------------------------
+  // Übersicht eines Lagerplatzes: nur Bilder, dicht, zum Zusammenheften
+  // ---------------------------------------------------------------------------
+
+  const OVERVIEW_COLUMNS = [4, 5, 6];
+  // A4 hoch in mm. top ist die Kopfzeile samt Rand; die Ecke oben links bleibt für die Heftklammer frei.
+  const OVERVIEW = { width: 210, height: 297, margin: 6, top: 18, gap: 1.5, heading: 6, caption: 4 };
+
+  const byName = (a, b) => a.name.localeCompare(b.name, 'de', { numeric: true });
+
+  /** Alle Lagerplätze aus dem Baum von Homebox als flache Liste, Unterplätze direkt unter ihrem Platz. */
+  function flattenPlaces(nodes, parents = []) {
+    return nodes
+      .filter((node) => node.type === 'location')
+      .sort(byName)
+      .flatMap((node) => [
+        { id: node.id, name: node.name.trim(), parents },
+        ...flattenPlaces(node.children || [], [...parents, node.name.trim()]),
+      ]);
+  }
+
+  /** Der gewählte Platz und, falls gewünscht, alles darunter; title ist der Weg ab dem gewählten Platz. */
+  function placeGroups(places, id, withSub) {
+    const root = places.find((place) => place.id === id);
+    if (!root) return [];
+    const depth = root.parents.length;
+    const start = places.indexOf(root);
+    const below = [];
+    for (let i = start + 1; withSub && i < places.length && places[i].parents.length > depth; i++) below.push(places[i]);
+    return [
+      { id: root.id, title: '' },
+      ...below.map((place) => ({ id: place.id, title: [...place.parents.slice(depth + 1), place.name].join(' → ') })),
+    ];
+  }
+
+  /** Masse einer Bildzelle; die meisten Fotos sind 3:4 hoch. */
+  function overviewCell(columns, names) {
+    const { width, margin, gap, caption } = OVERVIEW;
+    const cell = (width - 2 * margin - (columns - 1) * gap) / columns;
+    return { width: cell, height: (cell * 4) / 3 + (names ? caption : 0) };
+  }
+
+  /**
+   * Verteilt Zwischentitel und Bildzeilen auf Seiten. groups: [{ title, items }].
+   * Ein Titel steht nie allein unten und wird auf der Folgeseite mit «(Forts.)» wiederholt.
+   */
+  function paginateOverview(groups, columns, names) {
+    const { height, margin, top, gap, heading } = OVERVIEW;
+    const available = height - top - margin - 1;
+    const row = overviewCell(columns, names).height;
+    const pages = [];
+    let used = Infinity;
+    for (const { title, items } of groups) {
+      for (let i = 0; i < items.length; i += columns) {
+        let titled = Boolean(title) && i === 0;
+        if (used + (titled ? heading + gap : 0) + row > available) {
+          pages.push([]);
+          used = 0;
+          titled = Boolean(title);
+        }
+        const page = pages[pages.length - 1];
+        if (titled) {
+          page.push({ heading: i ? `${title} (Forts.)` : title });
+          used += heading + gap;
+        }
+        page.push({ items: items.slice(i, i + columns) });
+        used += row + gap;
+      }
+    }
+    return pages;
+  }
+
+  const overviewCss = (columns, names) => {
+    const { width, height, margin, top, gap, heading, caption } = OVERVIEW;
+    const cell = overviewCell(columns, names);
+    return `
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Arial, sans-serif; color: #111; background: white; }
+    /* Etwas niedriger als das Blatt, damit Rundung keine Leerseite erzeugt. */
+    .page { width: ${width}mm; height: ${height - 0.5}mm; padding: 0 ${margin}mm; overflow: hidden; break-after: page; }
+    .page:last-child { break-after: auto; }
+    header { height: ${top}mm; padding: ${margin}mm 0 0 18mm; display: flex; align-items: baseline; gap: 4mm;
+             white-space: nowrap; }
+    header strong { font-size: 15pt; overflow: hidden; text-overflow: ellipsis; }
+    header span { font-size: 9pt; color: #555; }
+    header span:last-child { margin-left: auto; }
+    h2 { height: ${heading}mm; margin: 0 0 ${gap}mm; font-size: 11pt; line-height: ${heading}mm; overflow: hidden;
+         white-space: nowrap; border-bottom: .3mm solid #888; }
+    .row { display: flex; gap: ${gap}mm; margin-bottom: ${gap}mm; }
+    figure { width: ${cell.width}mm; height: ${cell.height}mm; margin: 0; display: flex; flex-direction: column; }
+    figure img { width: 100%; flex: 1; min-height: 0; object-fit: contain; }
+    figcaption { height: ${caption}mm; font-size: 7pt; line-height: ${caption}mm; overflow: hidden; white-space: nowrap;
+                 text-overflow: ellipsis; text-align: center; }
+    .empty { flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center;
+             padding: 1mm; background: #f0f5f8; font-size: 9pt; text-align: center; overflow-wrap: anywhere; }
+    @page { size: A4 portrait; margin: 0; }
+    @media screen {
+      html { zoom: .6; background: #d9dee5; }
+      body { background: transparent; padding: 12mm 0; }
+      .page { height: ${height}mm; background: white; margin: 0 auto 12mm; }
+    }
+    * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  `;
+  };
+
+  /** items: [{ name, image: url|null }]. Ohne Foto steht der Name an der Stelle des Bildes. */
+  function overviewDocumentHtml({ title, info, pages, columns, names }) {
+    const figure = ({ name, image }) => {
+      const picture = image
+        ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(name)}">`
+        : `<div class="empty">${escapeHtml(name)}</div>`;
+      return `<figure>${picture}${names ? `<figcaption>${image ? escapeHtml(name) : ''}</figcaption>` : ''}</figure>`;
+    };
+    const body = pages
+      .map((blocks, index) => {
+        const content = blocks
+          .map((block) =>
+            block.heading
+              ? `<h2>${escapeHtml(block.heading)}</h2>`
+              : `<div class="row">${block.items.map(figure).join('')}</div>`,
+          )
+          .join('');
+        return `<section class="page"><header><strong>${escapeHtml(title)}</strong><span>${escapeHtml(info)}</span><span>Seite ${index + 1} / ${pages.length}</span></header>${content}</section>`;
+      })
+      .join('');
+    return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>${overviewCss(columns, names)}</style></head><body>${body}</body></html>`;
+  }
+
   const core = {
+    flattenPlaces,
+    placeGroups,
+    paginateOverview,
+    overviewDocumentHtml,
     VERSION,
     STAND,
     ITEM_FORMATS,
@@ -915,9 +1055,7 @@
              padding: 6px 10px; cursor: pointer; }
     button.primary { background: #174e75; color: white; }
     button:disabled { opacity: .5; cursor: default; }
-    .launcher { position: fixed; right: 20px; bottom: 20px; z-index: 2147483000; display: flex; gap: 8px;
-                font-size: 14px; }
-    .launcher button { box-shadow: 0 2px 10px #0004; }
+    .launcher { display: flex; gap: 8px; font-size: 14px; }
     .overlay { position: fixed; inset: 0; z-index: 2147483001; background: #eef1f5; color: #17202a;
                display: grid; grid-template-columns: 420px 1fr; grid-template-rows: auto 1fr;
                font-size: 13px; pointer-events: auto; }
@@ -935,6 +1073,7 @@
     .boxes label { display: flex; gap: 8px; padding: 5px 8px; cursor: pointer; }
     .boxes label:hover { background: #f0f5f8; }
     .boxes span { white-space: nowrap; }
+    .places { max-height: 50vh; }
     .boxes span:last-child { overflow: hidden; text-overflow: ellipsis; color: #526172; }
     .entry { border: 1px solid #ccd4dd; border-radius: 6px; padding: 8px; margin-bottom: 8px; }
     .entry strong { flex: 1; font-size: 14px; }
@@ -1387,7 +1526,136 @@
     };
   }
 
-  function openDialog(root, mode, onClose) {
+  /** Übersicht: alle Bilder eines Lagerplatzes. Schnittstelle wie bei den anderen Bereichen. */
+  function createOverviewPanel({ repository, state, changed, showStatus, currentPlace }) {
+    let places = [];
+    const options = state.overview;
+    const search = el('input', { className: 'search', type: 'search', placeholder: 'Lagerplätze filtern …' });
+    const list = el('div', { className: 'boxes places' });
+
+    function renderList() {
+      const term = search.value.trim().toLowerCase();
+      const scroll = list.scrollTop;
+      list.replaceChildren(
+        ...places
+          .filter((place) => [...place.parents, place.name].join(' ').toLowerCase().includes(term))
+          .map((place) => {
+            const radio = el('input', { type: 'radio', name: 'place', checked: place.id === options.place });
+            radio.onchange = () => {
+              options.place = place.id;
+              changed({ lists: false });
+            };
+            return el(
+              'label',
+              {},
+              radio,
+              el('span', { textContent: place.name }),
+              el('span', { textContent: place.parents.join(' → ') }),
+            );
+          }),
+      );
+      list.scrollTop = scroll;
+    }
+
+    const columns = el(
+      'select',
+      {},
+      ...OVERVIEW_COLUMNS.map((n) => el('option', { value: n, textContent: `${n} Bilder je Zeile` })),
+    );
+    columns.value = options.columns;
+    columns.onchange = () => {
+      options.columns = Number(columns.value);
+      changed({ lists: false });
+    };
+    const checkbox = (key, text) => {
+      const input = el('input', { type: 'checkbox', checked: options[key] });
+      input.onchange = () => {
+        options[key] = input.checked;
+        changed({ lists: false });
+      };
+      return el('p', {}, el('label', {}, input, ` ${text}`));
+    };
+    search.oninput = renderList;
+
+    return {
+      element: el(
+        'div',
+        {},
+        el('h2', { textContent: 'Lagerplatz' }),
+        search,
+        list,
+        el('h2', { textContent: 'Darstellung' }),
+        columns,
+        checkbox('sub', 'Mit Unterplätzen (z. B. Taschen)'),
+        checkbox('names', 'Namen unter die Bilder'),
+        el('p', { className: 'hint', textContent: 'Oben links bleibt Platz zum Zusammenheften.' }),
+      ),
+      empty: 'Einen Lagerplatz mit Artikeln wählen.',
+      refresh: renderList,
+      async load() {
+        places = flattenPlaces(await (await request('/entities/tree')).json());
+        if (places.some((place) => place.id === currentPlace)) options.place = currentPlace;
+        renderList();
+        list.querySelector('input:checked')?.scrollIntoView({ block: 'nearest' });
+      },
+      async build(isStale) {
+        const place = places.find((p) => p.id === options.place);
+        if (!place) return null;
+        const groups = [];
+        for (const group of placeGroups(places, place.id, options.sub)) {
+          groups.push({ title: group.title, items: await repository.items(group.id) });
+          if (isStale()) return null;
+        }
+        const all = groups.flatMap((group) => group.items);
+        if (!all.length) return null;
+        const images = new Map();
+        let failed = 0;
+        let next = 0;
+        // Wenige gleichzeitig, damit ein grosser Lagerplatz den Server nicht überrollt.
+        const worker = async () => {
+          while (next < all.length && !isStale()) {
+            const item = all[next++];
+            const photo = photoOf(item);
+            if (!photo) continue;
+            try {
+              const image = photo.thumbnailId
+                ? await repository.image(item)
+                : await repository.photo(item.id, photo);
+              images.set(item.id, image);
+            } catch (error) {
+              console.warn('[SAMLA-Etiketten]', error);
+              failed++;
+            }
+            if (!isStale()) showStatus(`Bilder werden geladen: ${next} von ${all.length} …`);
+          }
+        };
+        await Promise.all(Array.from({ length: 6 }, worker));
+        if (isStale()) return null;
+        const pages = paginateOverview(
+          groups.map(({ title, items }) => ({
+            title,
+            items: items.map((item) => ({ name: item.name, image: images.get(item.id) || null })),
+          })),
+          options.columns,
+          options.names,
+        );
+        return {
+          html: overviewDocumentHtml({
+            title: place.name,
+            info: `${all.length} Artikel · ${new Date().toLocaleDateString('de-CH')}`,
+            pages,
+            columns: options.columns,
+            names: options.names,
+          }),
+          summary:
+            `${all.length} Artikel auf ${pages.length} Seite(n). Druck: A4 hoch, 100 %, ohne Kopf- und Fusszeilen.` +
+            (failed ? ` Achtung: ${failed} Bild(er) nicht geladen.` : ''),
+        };
+      },
+    };
+  }
+
+  function openDialog(root, mode, currentPlace, onClose) {
     const repository = createRepository();
     const state = loadState();
     if (mode) state.mode = mode;
@@ -1416,11 +1684,15 @@
       schedulePreview();
     }
 
-    const context = { repository, state, changed, showStatus, showError };
-    const panels = { boxes: createBoxPanel(context), items: createItemPanel(context) };
+    const context = { repository, state, changed, showStatus, showError, currentPlace };
+    const panels = {
+      boxes: createBoxPanel(context),
+      items: createItemPanel(context),
+      overview: createOverviewPanel(context),
+    };
     const loaded = {};
     const tabs = Object.fromEntries(
-      [['boxes', 'Boxen'], ['items', 'Artikel']].map(([key, text]) => {
+      [['boxes', 'Boxen'], ['items', 'Artikel'], ['overview', 'Übersicht']].map(([key, text]) => {
         const tab = el('button', { textContent: text });
         tab.onclick = () => show(key);
         return [key, tab];
@@ -1449,7 +1721,7 @@
           showStatus(`${result.summary} ${warning}`);
         };
         preview.srcdoc = result ? result.html : '';
-        if (!result) showStatus('Keine Etiketten in der Druckliste.');
+        if (!result) showStatus(panel.empty || 'Keine Etiketten in der Druckliste.');
       } catch (error) {
         if (!isStale()) showError(error);
       }
@@ -1703,6 +1975,86 @@
     return { tick };
   }
 
+  /*
+   * Gemeinsame, verschiebbare Leiste für die Knöpfe aller Addon-Skripte; wer zuerst startet, legt sie an.
+   * Steht gleich in samla-etiketten.user.js und qs.user.js, weil jedes auch allein laufen muss
+   * (ein Test prüft, dass beide übereinstimmen).
+   */
+  function addonLeiste() {
+    const existing = document.getElementById('homebox-addon-leiste');
+    if (existing) return existing;
+    const KEY = 'homebox-addon/leiste';
+    const bar = document.createElement('div');
+    bar.id = 'homebox-addon-leiste';
+    const root = bar.attachShadow({ mode: 'open' });
+    const style = document.createElement('style');
+    // Kein transform: sonst bezögen sich die Dialoge darin auf die Leiste statt auf das Fenster.
+    style.textContent = `
+      :host { position: fixed; z-index: 2147483000; display: flex; align-items: center; gap: 8px; padding: 6px;
+              background: white; border: 1px solid #ccd4dd; border-radius: 10px; box-shadow: 0 2px 12px #0004;
+              pointer-events: auto; }
+      button { border: 0; background: none; color: #667; font: 18px/1 Arial, sans-serif; padding: 6px 2px;
+               cursor: move; touch-action: none; user-select: none; }
+    `;
+    const handle = document.createElement('button');
+    handle.type = 'button';
+    handle.textContent = '⠿';
+    handle.title = 'Ziehen zum Verschieben, Doppelklick: zurück nach unten rechts';
+    root.append(style, handle, document.createElement('slot'));
+
+    // Gemerkt wird der Abstand zum näheren Rand, damit die Leiste beim Wachsen zur Mitte hin wächst.
+    const START = { x: ['right', 16], y: ['bottom', 16] };
+    let position = START;
+    try {
+      const stored = JSON.parse(localStorage.getItem(KEY));
+      const valid = (value, sides) => sides.includes(value?.[0]) && Number.isFinite(value[1]);
+      if (valid(stored?.x, ['left', 'right']) && valid(stored?.y, ['top', 'bottom'])) position = stored;
+    } catch {
+      // Ohne gültigen Eintrag gilt die Startposition.
+    }
+    const viewport = () => [document.documentElement.clientWidth, window.innerHeight];
+    const within = (value, max) => Math.max(0, Math.min(value, max));
+    const place = () => {
+      const [width, height] = viewport();
+      const [sideX, x] = position.x;
+      const [sideY, y] = position.y;
+      Object.assign(bar.style, { left: 'auto', right: 'auto', top: 'auto', bottom: 'auto' });
+      bar.style[sideX] = `${within(x, width - bar.offsetWidth)}px`;
+      bar.style[sideY] = `${within(y, height - bar.offsetHeight)}px`;
+    };
+
+    handle.onpointerdown = (down) => {
+      if (down.button !== 0) return;
+      const start = bar.getBoundingClientRect();
+      handle.setPointerCapture(down.pointerId);
+      handle.onpointermove = (move) => {
+        const [width, height] = viewport();
+        const left = within(start.left + move.clientX - down.clientX, width - start.width);
+        const top = within(start.top + move.clientY - down.clientY, height - start.height);
+        position = {
+          x: left + start.width / 2 < width / 2 ? ['left', left] : ['right', width - left - start.width],
+          y: top + start.height / 2 < height / 2 ? ['top', top] : ['bottom', height - top - start.height],
+        };
+        place();
+      };
+      handle.onlostpointercapture = () => {
+        handle.onpointermove = null;
+        localStorage.setItem(KEY, JSON.stringify(position));
+      };
+    };
+    handle.ondblclick = () => {
+      position = START;
+      localStorage.removeItem(KEY);
+      place();
+    };
+
+    document.body.append(bar);
+    window.addEventListener('resize', place);
+    new ResizeObserver(place).observe(bar);
+    place();
+    return bar;
+  }
+
   function start() {
     // Vom Server eingebunden und zusätzlich in Tampermonkey: nur einmal starten.
     if (document.getElementById('samla-etiketten')) return;
@@ -1715,7 +2067,8 @@
     const add = el('button', { textContent: '+ Druckliste', hidden: true });
     const launcher = el('div', { className: 'launcher' }, add, open);
     root.append(el('style', { textContent: UI_CSS }), launcher);
-    document.body.append(host);
+    host.style.order = '1';
+    addonLeiste().append(host);
 
     open.onclick = () => {
       launcher.style.display = 'none';
@@ -1724,7 +2077,8 @@
         : location.pathname.startsWith('/location/')
           ? 'boxes'
           : null;
-      openDialog(root, mode, () => {
+      const currentPlace = /^\/location\/([0-9a-f-]{36})/i.exec(location.pathname)?.[1];
+      openDialog(root, mode, currentPlace, () => {
         launcher.style.display = '';
         shownPath = null;
       });

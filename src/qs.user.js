@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Qualitätsprüfung für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      0.11.1
+// @version      0.12.0
 // @description  Listet Artikel mit fehlenden oder widersprüchlichen Tags und typischen KI-Fehlern im Text.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -14,8 +14,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '0.11.1';
-  const STAND = '30.12.2026 23:01';
+  const VERSION = '0.12.0';
+  const STAND = '31.12.2026 16:31';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -274,7 +274,7 @@
   const CSS = `
     :host { all: initial; font: 14px system-ui, sans-serif; color: #111; }
     button { font: inherit; padding: 8px 14px; border: 1px solid #888; border-radius: 6px; background: #fff; cursor: pointer; }
-    .launcher { position: fixed; right: 16px; bottom: 68px; z-index: 2147483000; }
+    .launcher button { padding: 6px 10px; border-color: #174e75; color: #174e75; font: 14px Arial, sans-serif; }
     .panel { position: fixed; inset: 0; z-index: 2147483001; background: #f4f4f5; overflow: auto; padding: 16px; }
     header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; max-width: 1400px; margin: 0 auto 12px; }
     h1 { font-size: 18px; margin: 0; }
@@ -739,6 +739,86 @@
     load();
   }
 
+  /*
+   * Gemeinsame, verschiebbare Leiste für die Knöpfe aller Addon-Skripte; wer zuerst startet, legt sie an.
+   * Steht gleich in samla-etiketten.user.js und qs.user.js, weil jedes auch allein laufen muss
+   * (ein Test prüft, dass beide übereinstimmen).
+   */
+  function addonLeiste() {
+    const existing = document.getElementById('homebox-addon-leiste');
+    if (existing) return existing;
+    const KEY = 'homebox-addon/leiste';
+    const bar = document.createElement('div');
+    bar.id = 'homebox-addon-leiste';
+    const root = bar.attachShadow({ mode: 'open' });
+    const style = document.createElement('style');
+    // Kein transform: sonst bezögen sich die Dialoge darin auf die Leiste statt auf das Fenster.
+    style.textContent = `
+      :host { position: fixed; z-index: 2147483000; display: flex; align-items: center; gap: 8px; padding: 6px;
+              background: white; border: 1px solid #ccd4dd; border-radius: 10px; box-shadow: 0 2px 12px #0004;
+              pointer-events: auto; }
+      button { border: 0; background: none; color: #667; font: 18px/1 Arial, sans-serif; padding: 6px 2px;
+               cursor: move; touch-action: none; user-select: none; }
+    `;
+    const handle = document.createElement('button');
+    handle.type = 'button';
+    handle.textContent = '⠿';
+    handle.title = 'Ziehen zum Verschieben, Doppelklick: zurück nach unten rechts';
+    root.append(style, handle, document.createElement('slot'));
+
+    // Gemerkt wird der Abstand zum näheren Rand, damit die Leiste beim Wachsen zur Mitte hin wächst.
+    const START = { x: ['right', 16], y: ['bottom', 16] };
+    let position = START;
+    try {
+      const stored = JSON.parse(localStorage.getItem(KEY));
+      const valid = (value, sides) => sides.includes(value?.[0]) && Number.isFinite(value[1]);
+      if (valid(stored?.x, ['left', 'right']) && valid(stored?.y, ['top', 'bottom'])) position = stored;
+    } catch {
+      // Ohne gültigen Eintrag gilt die Startposition.
+    }
+    const viewport = () => [document.documentElement.clientWidth, window.innerHeight];
+    const within = (value, max) => Math.max(0, Math.min(value, max));
+    const place = () => {
+      const [width, height] = viewport();
+      const [sideX, x] = position.x;
+      const [sideY, y] = position.y;
+      Object.assign(bar.style, { left: 'auto', right: 'auto', top: 'auto', bottom: 'auto' });
+      bar.style[sideX] = `${within(x, width - bar.offsetWidth)}px`;
+      bar.style[sideY] = `${within(y, height - bar.offsetHeight)}px`;
+    };
+
+    handle.onpointerdown = (down) => {
+      if (down.button !== 0) return;
+      const start = bar.getBoundingClientRect();
+      handle.setPointerCapture(down.pointerId);
+      handle.onpointermove = (move) => {
+        const [width, height] = viewport();
+        const left = within(start.left + move.clientX - down.clientX, width - start.width);
+        const top = within(start.top + move.clientY - down.clientY, height - start.height);
+        position = {
+          x: left + start.width / 2 < width / 2 ? ['left', left] : ['right', width - left - start.width],
+          y: top + start.height / 2 < height / 2 ? ['top', top] : ['bottom', height - top - start.height],
+        };
+        place();
+      };
+      handle.onlostpointercapture = () => {
+        handle.onpointermove = null;
+        localStorage.setItem(KEY, JSON.stringify(position));
+      };
+    };
+    handle.ondblclick = () => {
+      position = START;
+      localStorage.removeItem(KEY);
+      place();
+    };
+
+    document.body.append(bar);
+    window.addEventListener('resize', place);
+    new ResizeObserver(place).observe(bar);
+    place();
+    return bar;
+  }
+
   function start() {
     // Vom Server eingebunden und zusätzlich in Tampermonkey: nur einmal starten.
     if (document.getElementById('homebox-qs')) return;
@@ -753,7 +833,8 @@
     const open = el('button', { textContent: 'Prüfen', title: 'Qualitätsprüfung: fehlende Tags und Textfehler anzeigen' });
     const launcher = el('div', { className: 'launcher' }, open);
     root.append(el('style', { textContent: CSS }), launcher);
-    document.body.append(host);
+    host.style.order = '2';
+    addonLeiste().append(host);
     open.onclick = () => {
       launcher.hidden = true;
       openPanel(root, regeln, () => {

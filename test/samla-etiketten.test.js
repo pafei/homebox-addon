@@ -154,6 +154,7 @@ test('Etikett M: grosse Nummer, Markdown-Beschriftung, Bilder ohne Unterschrift'
 test('gespeicherter Zustand wird bereinigt', () => {
   assert.deepEqual(core.normalizeState('kaputt'), {
     queue: {}, dimensions: {}, ruler: false, items: {}, itemFormat: 'portrait', mode: 'boxes',
+    overview: { place: null, columns: 5, sub: true, names: false },
   });
   const state = core.normalizeState({
     queue: { a: { short: 9, picks: ['x', 5] }, b: null },
@@ -305,4 +306,50 @@ test('angezeigte Version entspricht @version im Skriptkopf', () => {
   const source = require('node:fs').readFileSync(require.resolve('../src/samla-etiketten.user.js'), 'utf8');
   assert.equal(/@version\s+(\S+)/.exec(source)[1], core.VERSION);
   assert.match(core.STAND, /^\d\d\.\d\d\.\d{4} \d\d:\d\d$/);
+});
+
+test('Übersicht: Unterplätze folgen ihrem Platz, Artikel im Baum zählen nicht', () => {
+  const node = (id, name, children = [], type = 'location') => ({ id, name, children, type });
+  const places = core.flattenPlaces([
+    node('k', 'Keller', [node('b10', 'Box_10_S'), node('b2', 'Box_2_M', [node('t', 'Tasche')]), node('x', 'Ding', [], 'item')]),
+    node('e', 'Estrich'),
+  ]);
+  assert.deepEqual(places.map((p) => p.id), ['e', 'k', 'b2', 't', 'b10']);
+  assert.deepEqual(
+    core.placeGroups(places, 'k', true).map((g) => g.title),
+    ['', 'Box_2_M', 'Box_2_M → Tasche', 'Box_10_S'],
+  );
+  assert.deepEqual(core.placeGroups(places, 'b2', false), [{ id: 'b2', title: '' }]);
+  assert.deepEqual(core.placeGroups(places, 'weg', true), []);
+});
+
+test('Übersicht: Seiten füllen, Zwischentitel nie allein und auf der Folgeseite wiederholt', () => {
+  const items = (n) => Array(n).fill({ name: 'a', image: null });
+  const shape = (groups, columns = 5) =>
+    core.paginateOverview(groups, columns, false).map((page) => page.map((b) => b.heading || b.items.length));
+  assert.deepEqual(shape([{ title: '', items: items(27) }]), [[5, 5, 5, 5, 5], [2]]);
+  assert.deepEqual(shape([{ title: '', items: items(25) }, { title: 'Tasche', items: items(1) }]), [
+    [5, 5, 5, 5, 5],
+    ['Tasche', 1],
+  ]);
+  assert.deepEqual(shape([{ title: 'T', items: items(30) }]), [['T', 5, 5, 5, 5, 5], ['T (Forts.)', 5]]);
+  assert.deepEqual(shape([{ title: '', items: [] }]), []);
+  assert.equal(shape([{ title: '', items: items(36) }], 6).length, 1);
+  assert.equal(shape([{ title: '', items: items(16) }], 4).length, 1);
+});
+
+test('Übersicht: Name ersetzt fehlendes Bild und wird maskiert', () => {
+  const pages = core.paginateOverview([{ title: '', items: [{ name: '<b>', image: null }] }], 5, false);
+  const html = core.overviewDocumentHtml({ title: 'Box_1_L', info: '', pages, columns: 5, names: false });
+  assert.match(html, /<div class="empty">&lt;b&gt;<\/div>/);
+  assert.doesNotMatch(html, /figcaption>/);
+});
+
+test('die Leiste ist in beiden Skripten gleich', () => {
+  const fs = require('node:fs');
+  const source = (file) => {
+    const text = fs.readFileSync(`${__dirname}/../src/${file}`, 'utf8').replace(/\r\n/g, '\n');
+    return /\n  function addonLeiste\(\) \{\n[\s\S]*?\n  \}\n/.exec(text)[0];
+  };
+  assert.equal(source('qs.user.js'), source('samla-etiketten.user.js'));
 });
