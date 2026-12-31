@@ -403,7 +403,7 @@ test('Übersicht: ein Lagerplatz wird nur zerschnitten, wenn er grösser als ein
   assert.deepEqual(shape([group('', 5), group('A', 0), group('B', 5)], true), [[5], ['B', 5]]);
 });
 
-test('Logo: in jedem Druckdokument, die Pfade nur einmal', () => {
+test('Logo: in jedem Druckdokument, der Pfad nur einmal', () => {
   const [box] = core.toBoxes([{ id: '1', name: 'Box_1_M' }]);
   const label = { box, side: 'single', width: 180, height: 210, x: 0, y: 0 };
   const data = { path: [], qr: 'data:,', images: [] };
@@ -417,7 +417,6 @@ test('Logo: in jedem Druckdokument, die Pfade nur einmal', () => {
   ];
   for (const [html, logos] of documents) {
     assert.equal(html.match(/<svg class="logo"/g).length, logos);
-    assert.equal(html.match(/id="ps-camera"/g).length, 1);
-    assert.equal(html.match(/id="ps-letters"/g).length, 1);
+    assert.equal(html.match(/id="ps-logo"/g).length, 1);
   }
 });

@@ -85,8 +85,8 @@ Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
 
 ### Logo
 
-Alle Ausdrucke tragen das Logo von PartnerStudio: die Boxetiketten ab M, die Artikelblätter und jede Seite
-der Übersicht den Schriftzug, die niedrigen Etiketten (XS, S) nur die Kamera.
+Alle Ausdrucke tragen den Schriftzug von PartnerStudio: die Boxetiketten klein über dem QR-Code, die
+Artikelblätter beim QR-Code und jede Seite der Übersicht in der Kopfzeile.
 
 ### Boxen
 
