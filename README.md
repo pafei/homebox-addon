@@ -140,7 +140,8 @@ Das Skript liest die Eingabefelder nur. Baut Homebox die Seite einmal anders auf
 ### Übersicht eines Lagerplatzes
 
 Der Reiter **Übersicht** druckt alle Bilder eines Lagerplatzes dicht auf A4 hoch, zum Nachschlagen ohne
-Bildschirm. Auf der Seite eines Lagerplatzes geöffnet, ist dieser schon gewählt.
+Bildschirm. Auf der Seite eines Lagerplatzes geöffnet, ist dieser schon gewählt. Die Auswahl zeigt die
+Plätze eingerückt; beim Filtern bleiben die übergeordneten Plätze grau sichtbar.
 
 - 4, 5 (Vorgabe) oder 6 Bilder je Zeile, das sind 16, 25 oder 36 je Blatt.
 - **Mit Unterplätzen** (Vorgabe) folgen auch die Taschen und ihr Inhalt, je mit Zwischentitel.

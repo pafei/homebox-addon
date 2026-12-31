@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.13.0
+// @version      1.14.0
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und Artikel, mit Vorschau beim Bearbeiten einer Box.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.13.0';
-  const STAND = '31.12.2026 17:27';
+  const VERSION = '1.14.0';
+  const STAND = '31.12.2026 17:30';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -725,6 +725,26 @@
       ]);
   }
 
+  /**
+   * Die Treffer eines Filters samt ihren übergeordneten Plätzen, damit die Einrückung verständlich bleibt.
+   * Gesucht wird im ganzen Weg; context markiert Plätze, die nur wegen eines Unterplatzes erscheinen.
+   */
+  function filterPlaces(places, term) {
+    const needle = term.trim().toLowerCase();
+    const matches = places.map((place) => [...place.parents, place.name].join(' ').toLowerCase().includes(needle));
+    const shown = [];
+    // Von hinten, weil die Unterplätze nach ihrem Platz stehen; depth ist die Tiefe, bis zu der einer fehlt.
+    let depth = 0;
+    for (let i = places.length - 1; i >= 0; i--) {
+      const level = places[i].parents.length;
+      const ancestor = level < depth;
+      if (!matches[i] && !ancestor) continue;
+      shown.unshift({ place: places[i], context: !matches[i] });
+      depth = level;
+    }
+    return shown;
+  }
+
   /** Der gewählte Platz und, falls gewünscht, alles darunter; title ist der Weg ab dem gewählten Platz. */
   function placeGroups(places, id, withSub) {
     const root = places.find((place) => place.id === id);
@@ -846,6 +866,7 @@
   const core = {
     isDefective,
     flattenPlaces,
+    filterPlaces,
     placeGroups,
     paginateOverview,
     overviewDocumentHtml,
@@ -1094,6 +1115,8 @@
     .boxes label:hover { background: #f0f5f8; }
     .boxes span { white-space: nowrap; }
     .places { max-height: 50vh; }
+    .places span:last-child { color: inherit; }
+    .places span.context { color: #526172; opacity: .7; }
     .boxes span:last-child { overflow: hidden; text-overflow: ellipsis; color: #526172; }
     .entry { border: 1px solid #ccd4dd; border-radius: 6px; padding: 8px; margin-bottom: 8px; }
     .entry strong { flex: 1; font-size: 14px; }
@@ -1554,25 +1577,19 @@
     const list = el('div', { className: 'boxes places' });
 
     function renderList() {
-      const term = search.value.trim().toLowerCase();
       const scroll = list.scrollTop;
       list.replaceChildren(
-        ...places
-          .filter((place) => [...place.parents, place.name].join(' ').toLowerCase().includes(term))
-          .map((place) => {
-            const radio = el('input', { type: 'radio', name: 'place', checked: place.id === options.place });
-            radio.onchange = () => {
-              options.place = place.id;
-              changed({ lists: false });
-            };
-            return el(
-              'label',
-              {},
-              radio,
-              el('span', { textContent: place.name }),
-              el('span', { textContent: place.parents.join(' → ') }),
-            );
-          }),
+        ...filterPlaces(places, search.value).map(({ place, context }) => {
+          const radio = el('input', { type: 'radio', name: 'place', checked: place.id === options.place });
+          radio.onchange = () => {
+            options.place = place.id;
+            changed({ lists: false });
+          };
+          const label = el('label', {}, radio, el('span', { textContent: place.name, className: context ? 'context' : '' }));
+          label.style.paddingLeft = `${8 + place.parents.length * 20}px`;
+          label.title = [...place.parents, place.name].join(' → ');
+          return label;
+        }),
       );
       list.scrollTop = scroll;
     }

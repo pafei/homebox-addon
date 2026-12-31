@@ -367,3 +367,17 @@ test('Übersicht: defekte Artikel tragen ein Symbol, mit Erklärung im Kopf', ()
   assert.equal(html(true).match(/<svg class="defect"/g).length, 2);
   assert.doesNotMatch(html(false), /<svg/);
 });
+
+test('Übersicht: Filtern behält die übergeordneten Plätze als Zusammenhang', () => {
+  const node = (id, name, children = []) => ({ id, name, children, type: 'location' });
+  const places = core.flattenPlaces([
+    node('k', 'Keller', [node('a', 'Box_1_L', [node('t', 'Tasche')]), node('b', 'Box_2_M')]),
+    node('o', 'Office', [node('r', 'Regal')]),
+  ]);
+  const shown = (term) => core.filterPlaces(places, term).map((e) => (e.context ? `(${e.place.id})` : e.place.id));
+  assert.deepEqual(shown(''), ['k', 'a', 't', 'b', 'o', 'r']);
+  assert.deepEqual(shown('tasche'), ['(k)', '(a)', 't']);
+  assert.deepEqual(shown('keller'), ['k', 'a', 't', 'b']);
+  assert.deepEqual(shown(' box_2 '), ['(k)', 'b']);
+  assert.deepEqual(shown('nichts'), []);
+});
