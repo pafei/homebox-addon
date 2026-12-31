@@ -354,3 +354,16 @@ test('die Leiste ist in beiden Skripten gleich', () => {
   };
   assert.equal(source('qs.user.js'), source('samla-etiketten.user.js'));
 });
+
+test('Übersicht: defekte Artikel tragen ein Symbol, mit Erklärung im Kopf', () => {
+  assert.equal(core.isDefective({ tags: [{ name: 'XXX_Defekt' }] }), true);
+  assert.equal(core.isDefective({ tags: [{ name: 'XXX_Waschen' }] }), false);
+  assert.equal(core.isDefective({}), false);
+  const html = (defect) => {
+    const items = [{ name: 'a', image: null, url: 'u', defect }];
+    const pages = core.paginateOverview([{ title: '', items }], 5, false);
+    return core.overviewDocumentHtml({ title: 't', info: '', pages, columns: 5, names: false });
+  };
+  assert.equal(html(true).match(/<svg class="defect"/g).length, 2);
+  assert.doesNotMatch(html(false), /<svg/);
+});

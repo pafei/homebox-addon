@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.12.0
+// @version      1.13.0
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und Artikel, mit Vorschau beim Bearbeiten einer Box.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.12.0';
-  const STAND = '31.12.2026 16:43';
+  const VERSION = '1.13.0';
+  const STAND = '31.12.2026 17:27';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -704,6 +704,14 @@
   // A4 hoch in mm. top ist die Kopfzeile samt Rand; die Ecke oben links bleibt für die Heftklammer frei.
   const OVERVIEW = { width: 210, height: 297, margin: 6, top: 18, gap: 1.5, heading: 6, caption: 4 };
 
+  const DEFECT_TAG = 'XXX_Defekt';
+  const isDefective = (item) => (item.tags || []).some((tag) => tag.name === DEFECT_TAG);
+  // Als SVG im Dokument: druckt ohne Schriftart und bleibt auch schwarzweiss erkennbar.
+  const DEFECT_ICON =
+    '<svg class="defect" viewBox="0 0 24 22" role="img" aria-label="Defekt">' +
+    '<path d="M12 2L22.5 20H1.5Z" fill="#ffd21f" stroke="#111" stroke-width="2" stroke-linejoin="round"/>' +
+    '<path d="M12 8v6M12 16.2v1.8" stroke="#111" stroke-width="2.4"/></svg>';
+
   const byName = (a, b) => a.name.localeCompare(b.name, 'de', { numeric: true });
 
   /** Alle Lagerplätze aus dem Baum von Homebox als flache Liste, Unterplätze direkt unter ihrem Platz. */
@@ -785,7 +793,10 @@
     h2 { height: ${heading}mm; margin: 0 0 ${gap}mm; font-size: 11pt; line-height: ${heading}mm; overflow: hidden;
          white-space: nowrap; border-bottom: .3mm solid #888; }
     .row { display: flex; gap: ${gap}mm; margin-bottom: ${gap}mm; }
-    figure { width: ${cell.width}mm; height: ${cell.height}mm; margin: 0; display: flex; flex-direction: column; }
+    figure { position: relative; width: ${cell.width}mm; height: ${cell.height}mm; margin: 0; display: flex;
+             flex-direction: column; }
+    figure .defect { position: absolute; top: 1mm; right: 1mm; width: 8mm; pointer-events: none; }
+    header .defect { width: 4mm; vertical-align: middle; }
     figure a { flex: 1; min-height: 0; display: flex; flex-direction: column; color: inherit; text-decoration: none; }
     figure img { width: 100%; flex: 1; min-height: 0; object-fit: contain; }
     figcaption { height: ${caption}mm; font-size: 7pt; line-height: ${caption}mm; overflow: hidden; white-space: nowrap;
@@ -803,18 +814,20 @@
   };
 
   /**
-   * items: [{ name, image: url|null, url }]. Ohne Foto steht der Name an der Stelle des Bildes. Das Bild
+   * items: [{ name, image: url|null, url, defect }]. Ohne Foto steht der Name an der Stelle des Bildes. Das Bild
    * verweist auf den Artikel (url muss vollständig sein), damit es auch im gespeicherten PDF anklickbar ist.
    */
   function overviewDocumentHtml({ title, info, pages, columns, names }) {
-    const figure = ({ name, image, url }) => {
+    const figure = ({ name, image, url, defect }) => {
       const picture = image
         ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(name)}">`
         : `<div class="empty">${escapeHtml(name)}</div>`;
       // Neues Fenster, damit ein Klick in der Vorschau diese nicht durch Homebox ersetzt.
       const link = `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">${picture}</a>`;
-      return `<figure>${link}${names ? `<figcaption>${image ? escapeHtml(name) : ''}</figcaption>` : ''}</figure>`;
+      return `<figure>${link}${defect ? DEFECT_ICON : ''}${names ? `<figcaption>${image ? escapeHtml(name) : ''}</figcaption>` : ''}</figure>`;
     };
+    const defective = pages.flat().some((block) => block.items?.some((item) => item.defect));
+    const legend = defective ? `<span>${DEFECT_ICON} Defekt</span>` : '';
     const body = pages
       .map((blocks, index) => {
         const content = blocks
@@ -824,13 +837,14 @@
               : `<div class="row">${block.items.map(figure).join('')}</div>`,
           )
           .join('');
-        return `<section class="page"><header><strong>${escapeHtml(title)}</strong><span>${escapeHtml(info)}</span><span>Seite ${index + 1} / ${pages.length}</span></header>${content}</section>`;
+        return `<section class="page"><header><strong>${escapeHtml(title)}</strong><span>${escapeHtml(info)}</span>${legend}<span>Seite ${index + 1} / ${pages.length}</span></header>${content}</section>`;
       })
       .join('');
     return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>${overviewCss(columns, names)}</style></head><body>${body}</body></html>`;
   }
 
   const core = {
+    isDefective,
     flattenPlaces,
     placeGroups,
     paginateOverview,
@@ -1644,6 +1658,7 @@
               name: item.name,
               image: images.get(item.id) || null,
               url: `${location.origin}/item/${item.id}`,
+              defect: isDefective(item),
             })),
           })),
           options.columns,
