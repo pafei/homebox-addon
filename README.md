@@ -83,6 +83,11 @@ Das Skript läuft auf `https://homebox.partnerstudio.ch`. Für eine andere Adres
 
 Zum Aktualisieren den Inhalt in Tampermonkey ersetzen.
 
+### Logo
+
+Alle Ausdrucke tragen das Logo von PartnerStudio: die Boxetiketten ab M, die Artikelblätter und jede Seite
+der Übersicht den Schriftzug, die niedrigen Etiketten (XS, S) nur die Kamera.
+
 ### Boxen
 
 - Boxen sind Lagerplätze mit dem Namen `Box_<Nr>_<Grösse>`, Grösse `XS`, `S`, `M`, `L`, `XL` oder `XXL`.

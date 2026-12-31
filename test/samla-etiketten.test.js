@@ -372,7 +372,7 @@ test('Übersicht: defekte Artikel tragen ein Symbol, mit Erklärung im Kopf', ()
     return core.overviewDocumentHtml({ title: 't', info: '', pages, columns: 5, names: false });
   };
   assert.equal(html(true).match(/<svg class="defect"/g).length, 2);
-  assert.doesNotMatch(html(false), /<svg/);
+  assert.doesNotMatch(html(false), /<svg class="defect"/);
 });
 
 test('Übersicht: Filtern behält die übergeordneten Plätze als Zusammenhang', () => {
@@ -401,4 +401,23 @@ test('Übersicht: ein Lagerplatz wird nur zerschnitten, wenn er grösser als ein
   assert.deepEqual(shape([group('', 20), group('A', 30)]), [[5, 5, 5, 5], ['A', 5, 5, 5, 5, 5], ['A (Forts.)', 5]]);
   // Erzwungener Umbruch, leere Plätze erzeugen keine Seite.
   assert.deepEqual(shape([group('', 5), group('A', 0), group('B', 5)], true), [[5], ['B', 5]]);
+});
+
+test('Logo: in jedem Druckdokument, die Pfade nur einmal', () => {
+  const [box] = core.toBoxes([{ id: '1', name: 'Box_1_M' }]);
+  const label = { box, side: 'single', width: 180, height: 210, x: 0, y: 0 };
+  const data = { path: [], qr: 'data:,', images: [] };
+  const item = { name: 'a', description: '', tags: [], image: null, qr: 'data:,' };
+  const pages = core.paginateOverview([{ title: '', items: Array(30).fill({ name: 'a', image: null, url: 'u' }) }], 5, false);
+  const documents = [
+    [core.documentHtml([[label], [label]], new Map([['1', data]]), false), 2],
+    [core.previewHtml(label, data), 1],
+    [core.itemDocumentHtml([['a', 'a']], new Map([['a', item]]), Object.keys(core.ITEM_FORMATS)[0]), 2],
+    [core.overviewDocumentHtml({ title: 't', info: '', pages, columns: 5, names: false }), 2],
+  ];
+  for (const [html, logos] of documents) {
+    assert.equal(html.match(/<svg class="logo"/g).length, logos);
+    assert.equal(html.match(/id="ps-camera"/g).length, 1);
+    assert.equal(html.match(/id="ps-letters"/g).length, 1);
+  }
 });
