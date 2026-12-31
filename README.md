@@ -145,6 +145,8 @@ Bildschirm. Auf der Seite eines Lagerplatzes geöffnet, ist dieser schon gewähl
 - 4, 5 (Vorgabe) oder 6 Bilder je Zeile, das sind 16, 25 oder 36 je Blatt.
 - **Mit Unterplätzen** (Vorgabe) folgen auch die Taschen und ihr Inhalt, je mit Zwischentitel.
 - **Namen unter die Bilder** ist wählbar. Ein Artikel ohne Foto erscheint immer mit seinem Namen.
+- Jedes Bild verweist auf seinen Artikel. In einem gespeicherten PDF bleibt das anklickbar, wenn im
+  Druckdialog **Als PDF speichern** gewählt ist (nicht **Microsoft Print to PDF**, das verwirft Links).
 - Jedes Blatt nennt Lagerplatz und Seitenzahl; die Ecke oben links bleibt zum Zusammenheften frei.
 
 Drucken mit Skalierung **100 %**, Kopf- und Fusszeilen aus.

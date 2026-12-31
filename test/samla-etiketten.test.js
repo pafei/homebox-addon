@@ -339,10 +339,11 @@ test('Übersicht: Seiten füllen, Zwischentitel nie allein und auf der Folgeseit
 });
 
 test('Übersicht: Name ersetzt fehlendes Bild und wird maskiert', () => {
-  const pages = core.paginateOverview([{ title: '', items: [{ name: '<b>', image: null }] }], 5, false);
+  const pages = core.paginateOverview([{ title: '', items: [{ name: '<b>', image: null, url: 'https://h/item/1' }] }], 5, false);
   const html = core.overviewDocumentHtml({ title: 'Box_1_L', info: '', pages, columns: 5, names: false });
   assert.match(html, /<div class="empty">&lt;b&gt;<\/div>/);
   assert.doesNotMatch(html, /figcaption>/);
+  assert.match(html, /<a href="https:\/\/h\/item\/1" target="_blank"/);
 });
 
 test('die Leiste ist in beiden Skripten gleich', () => {

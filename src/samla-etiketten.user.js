@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SAMLA-Etiketten für Homebox
 // @namespace    https://github.com/pafei/homebox-addon
-// @version      1.11.0
+// @version      1.12.0
 // @description  Druckt Etiketten für Boxen (Box_<Nr>_<Grösse>) und Artikel, mit Vorschau beim Bearbeiten einer Box.
 // @match        https://homebox.partnerstudio.ch/*
 // @grant        none
@@ -13,8 +13,8 @@
   'use strict';
 
   // Bei jeder Änderung am Skript beides anpassen, VERSION gleich wie @version oben.
-  const VERSION = '1.11.0';
-  const STAND = '31.12.2026 16:31';
+  const VERSION = '1.12.0';
+  const STAND = '31.12.2026 16:43';
 
   // ---------------------------------------------------------------------------
   // Logik ohne Browser (in test/ geprüft)
@@ -786,6 +786,7 @@
          white-space: nowrap; border-bottom: .3mm solid #888; }
     .row { display: flex; gap: ${gap}mm; margin-bottom: ${gap}mm; }
     figure { width: ${cell.width}mm; height: ${cell.height}mm; margin: 0; display: flex; flex-direction: column; }
+    figure a { flex: 1; min-height: 0; display: flex; flex-direction: column; color: inherit; text-decoration: none; }
     figure img { width: 100%; flex: 1; min-height: 0; object-fit: contain; }
     figcaption { height: ${caption}mm; font-size: 7pt; line-height: ${caption}mm; overflow: hidden; white-space: nowrap;
                  text-overflow: ellipsis; text-align: center; }
@@ -801,13 +802,18 @@
   `;
   };
 
-  /** items: [{ name, image: url|null }]. Ohne Foto steht der Name an der Stelle des Bildes. */
+  /**
+   * items: [{ name, image: url|null, url }]. Ohne Foto steht der Name an der Stelle des Bildes. Das Bild
+   * verweist auf den Artikel (url muss vollständig sein), damit es auch im gespeicherten PDF anklickbar ist.
+   */
   function overviewDocumentHtml({ title, info, pages, columns, names }) {
-    const figure = ({ name, image }) => {
+    const figure = ({ name, image, url }) => {
       const picture = image
         ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(name)}">`
         : `<div class="empty">${escapeHtml(name)}</div>`;
-      return `<figure>${picture}${names ? `<figcaption>${image ? escapeHtml(name) : ''}</figcaption>` : ''}</figure>`;
+      // Neues Fenster, damit ein Klick in der Vorschau diese nicht durch Homebox ersetzt.
+      const link = `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">${picture}</a>`;
+      return `<figure>${link}${names ? `<figcaption>${image ? escapeHtml(name) : ''}</figcaption>` : ''}</figure>`;
     };
     const body = pages
       .map((blocks, index) => {
@@ -1634,7 +1640,11 @@
         const pages = paginateOverview(
           groups.map(({ title, items }) => ({
             title,
-            items: items.map((item) => ({ name: item.name, image: images.get(item.id) || null })),
+            items: items.map((item) => ({
+              name: item.name,
+              image: images.get(item.id) || null,
+              url: `${location.origin}/item/${item.id}`,
+            })),
           })),
           options.columns,
           options.names,
